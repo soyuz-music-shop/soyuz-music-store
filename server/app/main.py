@@ -5,12 +5,14 @@ from pathlib import Path
 from sqlalchemy import text
 from app.db import engine
 from app.catalog import router as catalog_router
-from app.account_runtime import account_app
+from app.account_runtime import account_app, rate
+from app.basket_http import create_router as create_basket_router
 
 app = FastAPI(title='SOYUZ Store foundation', docs_url=None, redoc_url=None, openapi_url=None)
 REVISION = '0001_foundation'
 app.include_router(catalog_router)
 app.mount('/api/v1/account', account_app)
+app.include_router(create_basket_router(engine(), 'https://shop.soyuz-music.ru', rate))
 
 def readiness():
     db = engine()
@@ -21,6 +23,8 @@ def readiness():
                 raise RuntimeError('schema mismatch')
             if conn.execute(text("SELECT revision FROM store.customer_schema_revision")).scalars().all()!=['accounts_v1'] or conn.execute(text("SELECT revision FROM store.customer_mail_schema_revision")).scalars().all()!=['mail_v1']:
                 raise RuntimeError('account schema mismatch')
+            if conn.execute(text("SELECT revision,ddl_digest FROM store.customer_basket_schema_revision")).all()!=[('basket_v1','9dde0772c8b0ef0beb449d4623388a30c0b3be082e970cac7f3efc02273fbccf')] or conn.execute(text("SELECT revision,ddl_digest FROM store.customer_basket_merge_schema_revision")).all()!=[('basket_merge_v1','1f4244200e23b4585b862524a95ae22f149952efae61e332e92cdc694c937bc4')]:
+                raise RuntimeError('basket schema mismatch')
         return True
     except Exception:
         return False
@@ -29,12 +33,12 @@ def readiness():
 
 @app.get('/health/live')
 def live():
-    return {'status': 'ok', 'release': 'M351', 'sales_enabled': False}
+    return {'status': 'ok', 'release': 'M355', 'sales_enabled': False}
 
 @app.get('/health/ready')
 def ready():
     ok = readiness()
-    return JSONResponse({'status': 'ok' if ok else 'unavailable', 'release': 'M351', 'sales_enabled': False}, status_code=200 if ok else 503)
+    return JSONResponse({'status': 'ok' if ok else 'unavailable', 'release': 'M355', 'sales_enabled': False}, status_code=200 if ok else 503)
 
 STOREFRONT = Path(__file__).resolve().parent / 'storefront'
 app.mount('/assets', StaticFiles(directory=STOREFRONT / 'assets'), name='storefront-assets')
