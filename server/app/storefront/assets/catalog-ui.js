@@ -1,4 +1,4 @@
-import {mountNotifications} from './notification-ui.js?v=363r1';
+import {mountNotifications} from './notification-ui.js?v=367r2';
 import {mountBasketUI} from './basket-ui.js?v=357';
 'use strict';
 (() => {

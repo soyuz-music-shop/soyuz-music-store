@@ -24,6 +24,12 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
     def reply(data, status=200):
         return JSONResponse(data, status_code=status, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'})
 
+    def session_reply(result, remember=False):
+        raw,csrf=result; res=reply({'ok':True}); options=cookie_options(remember)
+        res.set_cookie(SESSION_COOKIE,raw,**options)
+        res.set_cookie(CSRF_COOKIE,csrf,**{**options,'httponly':False})
+        return res
+
     @app.exception_handler(Rejected)
     async def rejected(request, exc):
         return reply({'ok':False,'error':{400:'invalid_request',403:'forbidden',413:'request_too_large',415:'unsupported_media',429:'too_many_requests'}.get(exc.status,'unavailable')},exc.status)
@@ -78,9 +84,10 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
         d=await payload(req,('token','password','name') if purpose=='verify_email' else ('token','password'))
         validate_password(d['password']); await limit('redeem_ip','global',30,60)
         def work():
-            with db.begin() as c: return svc.redeem(c,d['token'],purpose,d['password'],d.get('name'))
-        ok=await run_in_threadpool(work)
-        return reply({'ok':ok} if ok else {'ok':False,'error':'invalid_or_expired_link'},200 if ok else 400)
+            with db.begin() as c: return svc.redeem(c,d['token'],purpose,d['password'],d.get('name'),start_session=purpose=='verify_email')
+        result=await run_in_threadpool(work)
+        if not result: return reply({'ok':False,'error':'invalid_or_expired_link'},400)
+        return session_reply(result) if purpose=='verify_email' else reply({'ok':True})
 
     @app.post(prefix+'/verify')
     async def verify(req:Request): return await redeem(req,'verify_email')
@@ -97,10 +104,7 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
             with db.begin() as c: return svc.login(c,email,d['password'],d['remember'],dummy)
         result=await run_in_threadpool(work)
         if not result: return reply({'ok':False,'error':'invalid_credentials'},401)
-        raw,csrf=result; res=reply({'ok':True}); options=cookie_options(d['remember'])
-        res.set_cookie(SESSION_COOKIE,raw,**options)
-        res.set_cookie(CSRF_COOKIE,csrf,**{**options,'httponly':False})
-        return res
+        return session_reply(result,d['remember'])
 
     @app.get(prefix+'/me')
     def me(req:Request):

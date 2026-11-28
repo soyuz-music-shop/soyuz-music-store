@@ -44,7 +44,8 @@ def register(c,email,raw=None):
     return issue(c,a,'verify_email',raw) if a and not a['email_verified_at'] and not a['disabled_at'] else None
 
 
-def redeem(c,raw,purpose,password,display_name=None):
+def redeem(c,raw,purpose,password,display_name=None, *, start_session=False):
+    if start_session and purpose!='verify_email': raise ValueError('session purpose')
     validate_password(password)
     if purpose not in ('verify_email','reset_password'): raise ValueError('purpose')
     if purpose=='verify_email' and (not isinstance(display_name,str) or not 1<=len(display_name.strip())<=80): raise ValueError('name')
@@ -67,7 +68,7 @@ def redeem(c,raw,purpose,password,display_name=None):
         run(c,'UPDATE store.customer_accounts SET password_hash=:h,updated_at=clock_timestamp() WHERE id=:id',h=h,id=a['id'])
     run(c,'UPDATE store.customer_action_tokens SET revoked_at=clock_timestamp() WHERE account_id=:id AND consumed_at IS NULL AND revoked_at IS NULL',id=a['id'])
     run(c,'UPDATE store.customer_sessions SET revoked_at=clock_timestamp() WHERE account_id=:id AND revoked_at IS NULL',id=a['id'])
-    return True
+    return issue_session(c,a['id'],False) if start_session else True
 
 
 def request_reset(c,email,raw=None):
@@ -81,9 +82,13 @@ def login(c,email,password,remember,dummy_hash):
     eligible=bool(a and a['email_verified_at'] and not a['disabled_at'])
     good=verify_password(a['password_hash'] if eligible else dummy_hash,password)
     if not eligible or not good: return None
+    return issue_session(c,a['id'],remember)
+
+
+def issue_session(c,aid,remember):
     raw,csrf=new_token(),new_token()
     run(c,'''INSERT INTO store.customer_sessions(token_digest,account_id,csrf_digest,created_at,expires_at)
-        VALUES (:d,:id,:csrf,now(),now()+make_interval(secs=>:ttl))''',d=token_digest(raw),id=a['id'],csrf=token_digest(csrf),ttl=session_ttl(remember).total_seconds())
+        VALUES (:d,:id,:csrf,now(),now()+make_interval(secs=>:ttl))''',d=token_digest(raw),id=aid,csrf=token_digest(csrf),ttl=session_ttl(remember).total_seconds())
     return raw,csrf
 
 

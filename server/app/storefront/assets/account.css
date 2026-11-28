@@ -6,3 +6,45 @@
 .account-page #session { overflow-wrap: anywhere; }
 .account-page #auth-message { overflow-wrap: anywhere; }
 .account-page #auth-form button:disabled, .account-page #logout:disabled { opacity: .6; cursor: wait; }
+
+/* M367: consistent account controls, native accessible selects and password visibility. */
+.account-page #auth-form > label { margin: 0; gap: 7px; }
+.account-page #auth-form input:not([type=checkbox]), .account-page .auth-profile input:not([type=checkbox]), .account-page #newsletter-artist, .account-page #newsletter-scope { box-sizing: border-box; width: 100%; min-width: 0; min-height: 46px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); color: var(--ink); font: inherit; line-height: 20px; }
+.account-page .password-wrap { position: relative; display: block; min-width: 0; }
+.account-page #auth-form .password-wrap input, .account-page .auth-profile .password-wrap input { padding-right: 52px; }
+.account-page .password-eye { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; }
+.account-page .password-eye svg { width: 21px; height: 21px; }
+.account-page .password-eye .eye-slash { display: none; }
+.account-page .password-eye[aria-pressed="true"] .eye-slash { display: block; }
+.account-page .password-eye:focus-visible, .account-page #newsletter-scope:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.account-page #newsletter-scope { appearance: none; -webkit-appearance: none; padding-right: 44px; margin: 0; }
+.account-page .newsletter-select-wrap { display: block; position: relative; }
+.account-page .newsletter-select-wrap::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.account-page #newsletter-form label:not(.newsletter-switch) { display: grid; gap: 7px; }
+.account-page #notification-refresh, .account-page #logout { display: block; min-height: 46px; }
+.account-page #logout { margin-top: 16px; }
+.account-page #auth-message:empty { display: none; }
+.account-page #auth-message.success { color: var(--green); }
+@media (forced-colors: active) { .account-page .newsletter-select-wrap::after { display: none; } .account-page #newsletter-scope { appearance: auto; } }
+
+/* M367R1: contain intrinsic widths on compact mobile account screens. */
+@media (max-width: 360px) {
+  .account-page .account-page-header { gap: 8px; padding-inline: 10px; }
+  .account-page .account-page-brand, .account-page .theme-toggle { flex-shrink: 0; }
+  .account-page .account-back-link { min-width: 0; overflow-wrap: anywhere; }
+  .account-page .account-page-shell { grid-template-columns: minmax(0, 1fr); }
+  .account-page .account-page-card { min-width: 0; max-width: 100%; }
+  .account-page .auth-close { float: none; position: absolute; top: 16px; right: 16px; }
+  .account-page .auth-head { padding-right: 0; }
+  .account-page .auth-head .eyebrow { padding-right: 54px; min-height: 44px; display: flex; align-items: center; }
+  .account-page .auth-head h1 { font-size: 30px; line-height: 1.15; overflow-wrap: anywhere; }
+  .account-page #auth-form, .account-page .auth-profile, .account-page #newsletter-form { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+  .account-page #auth-form > *, .account-page .auth-profile > *, .account-page #newsletter-form > * { min-width: 0; max-width: 100%; }
+  .account-page .auth-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-page .auth-tab { min-width: 0; padding-inline: 6px; }
+  .account-page .primary-button, .account-page .account-home-button, .account-page .danger-button { min-width: 0; max-width: 100%; padding-inline: 12px; white-space: normal; overflow-wrap: anywhere; }
+  .account-page .auth-waitlist-head { gap: 8px; }
+  .account-page .auth-waitlist-head h2, .account-page .auth-profile h2, .account-page .auth-newsletter h2 { overflow-wrap: anywhere; }
+  .account-page .newsletter-switch { max-width: 100%; }
+  .account-page .remember-row input, .account-page .newsletter-switch input { flex-shrink: 0; }
+}
