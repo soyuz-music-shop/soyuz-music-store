@@ -14,14 +14,14 @@
   <link rel="preload" href="/assets/fonts/manrope-variable.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/assets/fonts/manrope.css?v=335">
   <script src="/assets/theme-init.js?v=335"></script>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=357">
   
   
   
   
   <link rel="stylesheet" href="/assets/preview.css?v=335">
   <script src="/assets/preview.js?v=335" defer></script>
-  <script src="/assets/catalog-ui.js?v=335" defer></script>
+  <script type="module" src="/assets/catalog-ui.js?v=357"></script>
   <script src="/assets/account-entry.js?v=346" defer></script>
 </head>
 <body>
@@ -54,17 +54,18 @@
       <span class="theme-toggle-track" aria-hidden="true"><span class="theme-toggle-thumb"></span></span>
       <svg class="theme-icon-moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.5 14.4A8.5 8.5 0 0 1 9.6 3.5 8.5 8.5 0 1 0 20.5 14.4Z"/></svg>
     </button>
-    <button class="icon-button" id="favorites-button" type="button" aria-label="Показать избранное" disabled title="Функция пока не подключена">
+    <button class="icon-button" id="favorites-button" type="button" aria-label="Показать избранное" aria-pressed="false" disabled>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg>
       <span class="counter" id="favorite-count">0</span>
     </button>
-    <button class="icon-button" id="cart-button" type="button" aria-label="Открыть корзину" disabled title="Функция пока не подключена">
+    <button class="icon-button" id="cart-button" type="button" aria-label="Открыть корзину" disabled>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h2l2.4 11.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.6L21 7H6m4 13h.01M18 20h.01"/></svg>
       <span class="counter gold" id="cart-count">0</span>
     </button>
   </header>
 
   <main>
+    <div class="basket-notice" id="basket-notice" role="status" hidden><span id="basket-message"></span> <button type="button" id="basket-retry">Обновить корзину</button></div>
     <div class="store-preview" role="status">Предварительный просмотр магазина. Цены и наличие по последнему импорту; заказы и оплата отключены.</div>
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
@@ -204,6 +205,7 @@
   </footer>
 
 
+<dialog class="cart-dialog" id="cart-dialog" aria-labelledby="cart-title"><div class="dialog-head"><div><p class="eyebrow">Ваш заказ</p><h2 id="cart-title">Корзина</h2></div><button class="close-button" id="cart-close" type="button" aria-label="Закрыть корзину">×</button></div><div id="cart-items" aria-live="polite"></div><div class="cart-total"><span>Итого</span><strong id="cart-total">—</strong></div><button class="primary-button checkout-button" type="button" disabled>Перейти к оплате Ozon Pay</button><p class="dialog-note">Заказы и оплата пока отключены. Корзина не резервирует товар. Сумма предварительная, по доступным позициям последнего импорта.</p></dialog>
 <dialog class="product-dialog" id="product-dialog" aria-label="Карточка товара"><button class="close-button product-close" id="detail-close" type="button" aria-label="Закрыть карточку">×</button><div id="product-detail"></div></dialog>
 </body>
 </html>
