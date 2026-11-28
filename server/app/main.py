@@ -29,6 +29,8 @@ def readiness():
                 raise RuntimeError('basket schema mismatch')
             if conn.execute(text("SELECT revision,ddl_digest FROM store.customer_notification_preferences_schema_revision")).all()!=[('notification_preferences_v1','f36368188330fabb66d51b14fcfd22a6a4c0be88e908959edae1cf63bf378bab')]:
                 raise RuntimeError('notification schema mismatch')
+            if conn.execute(text("SELECT revision,ddl_digest FROM store.customer_notification_events_schema_revision")).all()!=[('notification_events_v1','8b6bd59b303b664e025f71e3593a8208a661ac2f5cf16e4402eaf07bc5d643d1')]:
+                raise RuntimeError('notification events schema mismatch')
         return True
     except Exception:
         return False
@@ -37,12 +39,12 @@ def readiness():
 
 @app.get('/health/live')
 def live():
-    return {'status': 'ok', 'release': 'M360', 'sales_enabled': False}
+    return {'status': 'ok', 'release': 'M362', 'sales_enabled': False}
 
 @app.get('/health/ready')
 def ready():
     ok = readiness()
-    return JSONResponse({'status': 'ok' if ok else 'unavailable', 'release': 'M360', 'sales_enabled': False}, status_code=200 if ok else 503)
+    return JSONResponse({'status': 'ok' if ok else 'unavailable', 'release': 'M362', 'sales_enabled': False}, status_code=200 if ok else 503)
 
 STOREFRONT = Path(__file__).resolve().parent / 'storefront'
 app.mount('/assets', StaticFiles(directory=STOREFRONT / 'assets'), name='storefront-assets')
