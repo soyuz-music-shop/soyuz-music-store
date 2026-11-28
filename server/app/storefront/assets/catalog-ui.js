@@ -1,3 +1,4 @@
+import {mountNotifications} from './notification-ui.js?v=363r1';
 import {mountBasketUI} from './basket-ui.js?v=357';
 'use strict';
 (() => {
@@ -48,7 +49,7 @@ import {mountBasketUI} from './basket-ui.js?v=357';
     const carrier={vinyl:'LP',cd:'CD',tape:'MC',book:'Книга',movie:'Фильм'}[x.category]||x.media;
     if(carrier){const chips=make('div','chips');chips.append(make('span','',carrier));info.append(chips);}
     const pr=make('div','price-row');pr.append(make('span','price',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),availability(x)));info.append(pr);
-    const buy=make('button','buy-button',x.in_stock_at_snapshot?'В корзину':'Сообщить о поступлении');basketUI.bindBuy(buy,x);info.append(buy);
+    const buy=make('button','buy-button',x.in_stock_at_snapshot?'В корзину':'Сообщить о поступлении');if(x.in_stock_at_snapshot===false)notificationUI.bindWaitlist(buy,x);else basketUI.bindBuy(buy,x);info.append(buy);
     el.append(cover,info);
     el.addEventListener('click',e=>{if(!e.target.closest('button'))openDetail(x.ean);});
     el.addEventListener('keydown',e=>{if(e.target===el&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openDetail(x.ean);}});
@@ -170,7 +171,7 @@ function displayName(x){
       pr.append(make('strong','',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),x.in_stock_at_snapshot?'В наличии':'Нет в наличии'));
       info.append(pr);
       const actions=make('div','detail-actions'),buy=make('button','buy-button',x.in_stock_at_snapshot?'В корзину':'Сообщить о поступлении'),fav=make('button','detail-favorite');
-      basketUI.bindBuy(buy,x);basketUI.bindFavorite(fav,x.ean,true);actions.append(buy,fav);
+      if(x.in_stock_at_snapshot===false)notificationUI.bindWaitlist(buy,x);else basketUI.bindBuy(buy,x);basketUI.bindFavorite(fav,x.ean,true);actions.append(buy,fav);
       info.append(actions);
       const description=descriptionHtml(x.description);
       const specs=make('dl','detail-specs');
@@ -328,6 +329,7 @@ function displayName(x){
     for(const x of results){if(x.missing){const el=make('article','product-card'),info=make('div','product-info'),fav=make('button','favorite-button');basketUI.bindFavorite(fav,x.ean);info.append(make('p','','Товар пока недоступен: '+x.ean),fav);el.append(info);grid.append(el);}else grid.append(card(x));}
     favoriteOffset+=slice.length;$('#result-count').textContent=String(all.length);empty.hidden=all.length!==0;more.hidden=favoriteOffset>=all.length;more.disabled=false;busy=false;
   }
+  const notificationUI=mountNotifications();
   const basketUI=mountBasketUI({getItem:ean=>get('/item',{ean}),onFavoritesChange:()=>load(true)});
   get('/featured').then(initFeatured).catch(()=>{$('#new-carousel').hidden=true;});
   get('/summary').then(s=>{if(s.sales_enabled!==false||s.data_mode!=='snapshot')throw Error('Unexpected summary');$('#hero-count').textContent=s.total+' товаров';for(const el of document.querySelectorAll('[data-count]'))el.textContent=el.dataset.count==='all'?s.total:(s.categories[el.dataset.count]||0);

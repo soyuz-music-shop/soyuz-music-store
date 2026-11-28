@@ -662,3 +662,17 @@ html, body { max-width: 100%; }
 .cart-quantity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }.cart-quantity button { border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; color: var(--ink); }
 .cart-quantity button:disabled,.checkout-button:disabled { opacity: .5; cursor: not-allowed; }.cart-price { grid-column: 2; text-align: right; }
 @media(max-width: 480px) { .cart-dialog { padding: 16px; }.cart-line { grid-template-columns: 1fr; }.cart-price { grid-column: 1; text-align: left; } }
+
+/* M363 preferences and inbox */
+#notification-message:empty {display:none;}
+#newsletter-form {display:grid;gap:12px;}
+#newsletter-form select {width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);}
+.notification-check {display:flex;align-items:center;gap:6px;margin:10px 0;}
+.notification-check input {accent-color:var(--gold);}
+.notification-item .account-home-button {display:block;margin-top:10px;}
+.notification-read {display:block;margin-top:8px;}
+#notification-message.basket-notice {position:fixed;bottom:12px;left:12px;right:12px;z-index:20;border:1px solid var(--line);border-radius:12px;}
+
+#notification-dialog-status:empty {display:none;}
+#notification-dialog-status {color:var(--ink);overflow-wrap:anywhere;}
+.notification-item button:disabled,#notification-more:disabled,#notification-preferences button:disabled {opacity:.55;cursor:not-allowed;}
