@@ -14,7 +14,7 @@
   <link rel="preload" href="/assets/fonts/manrope-variable.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/assets/fonts/manrope.css?v=335">
   <script src="/assets/theme-init.js?v=335"></script>
-  <link rel="stylesheet" href="/assets/styles.css?v=363r1">
+  <link rel="stylesheet" href="/assets/styles.css?v=365">
   
   
   
@@ -133,13 +133,13 @@
           <button class="catalog-back-button" id="favorites-back" type="button" hidden>← Вернуться в каталог</button>
         </div>
         <div class="catalog-tools">
-          <label>Сортировка
-            <select id="sort-select">
+          <label class="sort-control">Сортировка
+            <span class="sort-field"><select id="sort-select">
               <option value="new">Сначала новинки</option>
               <option value="price-asc">Сначала дешевле</option>
               <option value="price-desc">Сначала дороже</option>
               <option value="title">По названию</option>
-            </select>
+            </select></span>
           </label>
           <button class="filter-toggle" id="filter-toggle" type="button" aria-controls="filters" aria-expanded="false">Фильтры</button>
         </div>

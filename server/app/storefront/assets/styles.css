@@ -676,3 +676,11 @@ html, body { max-width: 100%; }
 #notification-dialog-status:empty {display:none;}
 #notification-dialog-status {color:var(--ink);overflow-wrap:anywhere;}
 .notification-item button:disabled,#notification-more:disabled,#notification-preferences button:disabled {opacity:.55;cursor:not-allowed;}
+
+/* M365: sorting only; native select with an inset chevron. */
+.catalog-tools .sort-control { min-width: 0; }
+.sort-field { display: block; position: relative; margin-top: 6px; }
+#sort-select { -webkit-appearance: none; appearance: none; margin-top: 0; min-height: 44px; padding: 12px 40px 12px 18px; cursor: pointer; }
+.sort-field::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+#sort-select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (forced-colors: active) { .sort-field::after { display: none; } #sort-select { appearance: auto; } }
