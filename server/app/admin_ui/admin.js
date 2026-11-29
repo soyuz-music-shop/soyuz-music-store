@@ -1,0 +1,12 @@
+'use strict';
+const q=s=>document.querySelector(s);let csrf='',policy=null,busy=false;
+const status=s=>{q('#status').textContent=s;};
+async function api(path,body){const headers={};if(body!==undefined){headers['Content-Type']='application/json';if(csrf)headers['X-CSRF-Token']=csrf;}const r=await fetch('/api/v1/admin/'+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin',cache:'no-store',redirect:'error'});const d=await r.json();if(!r.ok)throw Error(d.error||'unavailable');return d;}
+function show(yes){q('#login').hidden=yes;q('#panel').hidden=!yes;}
+async function refresh(){policy=await api('ip');q('#current').textContent='Ваш IP: '+policy.ip+' · ревизия '+policy.revision;q('#enabled').checked=policy.enabled;q('#entries').value=policy.entries.map(e=>e.network+(e.until?' '+e.until:'')).join('\n');q('#confirm').hidden=!policy.pending_id;q('#stage').disabled=!!policy.pending_id;show(true);}
+async function act(fn){if(busy)return;busy=true;try{await fn();}catch(e){status('Операция не выполнена: '+e.message);if(e.message==='fresh_mfa_required'||e.message==='unauthenticated'){csrf='';show(false);}}finally{busy=false;}}
+q('#login-form').addEventListener('submit',e=>{e.preventDefault();act(async()=>{const f=e.currentTarget||q('#login-form');const d=Object.fromEntries(new FormData(f));try{csrf=(await api('login',d)).csrf;}finally{f.elements.password.value='';f.elements.code.value='';}await refresh();status('Вход выполнен');});});
+q('#stage').onclick=()=>act(async()=>{if(!policy)return;const entries=q('#entries').value.split(/\r?\n/).filter(s=>s.trim()).map(s=>{const [network,until,...rest]=s.trim().split(/\s+/);if(rest.length)throw Error('invalid_policy');return {network,until:until||null};});await api('ip/stage',{revision:policy.revision,enabled:q('#enabled').checked,entries,disable_confirm:q('#disable').value});q('#disable').value='';status('Настройки временно применены. Подтвердите доступ в течение 120 секунд.');await refresh();});
+q('#confirm').onclick=()=>act(async()=>{await api('ip/confirm',{pending_id:policy.pending_id});await refresh();status('Настройки подтверждены');});
+q('#refresh').onclick=()=>act(refresh);q('#logout').onclick=()=>act(async()=>{await api('logout',{});csrf='';policy=null;show(false);status('Вы вышли');});
+act(async()=>{try{csrf=(await api('session')).csrf;await refresh();}catch(e){show(false);if(e.message!=='unauthenticated')status('Доступ недоступен: '+e.message);}});
