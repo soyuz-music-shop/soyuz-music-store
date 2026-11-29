@@ -157,6 +157,11 @@ def artist_rows_cached(conn):
         if name:
             yield row['ean'], name, key
 
+def artist_rows(conn):
+    """Preserve the two-field iterator used by notification services."""
+    for ean, name, _key in artist_rows_cached(conn):
+        yield ean, name
+
 @router.get("/artists")
 def artists(response: Response):
     no_cache(response)
