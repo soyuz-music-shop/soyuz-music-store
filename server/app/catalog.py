@@ -1,5 +1,6 @@
 """Read-only public catalog, using only the Store database."""
 from contextlib import contextmanager
+from functools import lru_cache
 from datetime import date, datetime, timedelta, timezone
 import re
 import json
@@ -144,21 +145,24 @@ def no_cache(response):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
 
-def artist_rows(conn):
-    # Only lightweight name fields; no descriptions or image arrays.
+@lru_cache(maxsize=8192)
+def artist_identity(name, artist):
+    value = filter_artist(display_name(name, artist))
+    return value, artist_key(value)
+
+def artist_rows_cached(conn):
     rows = conn.execute(text("SELECT p.ean, p.card->>'name' AS name, p.card->>'artist' AS artist" + JOIN + " ORDER BY p.ean")).mappings()
     for row in rows:
-        name = filter_artist(display_name(row["name"], row["artist"]))
+        name, key = artist_identity(row['name'], row['artist'])
         if name:
-            yield row["ean"], name
+            yield row['ean'], name, key
 
 @router.get("/artists")
 def artists(response: Response):
     no_cache(response)
     with read_catalog() as conn:
         result = {}
-        for ean, name in artist_rows(conn):
-            key = artist_key(name)
+        for ean, name, key in artist_rows_cached(conn):
             item = result.setdefault(key, {"name": name, "count": 0})
             item["count"] += 1
         return {"items": sorted(result.values(), key=lambda item: artist_key(item["name"])), "total": len(result)}
@@ -222,8 +226,8 @@ def catalog(response: Response, q: str = Query("", max_length=160),
     with read_catalog() as conn:
         selected = artist_key(artist)
         if selected:
-            matches = [ean for ean, name in artist_rows(conn)
-                       if (artist_key(name) == selected if artist_exact else selected in artist_key(name))]
+            matches = [ean for ean, name, key in artist_rows_cached(conn)
+                       if (key == selected if artist_exact else selected in key)]
             where += (" AND " if where else " WHERE ") + "p.ean = ANY(CAST(:artist_eans AS text[]))"
             params["artist_eans"] = matches
         total, rows = catalog_page(conn, where, params, sort, limit, offset)
