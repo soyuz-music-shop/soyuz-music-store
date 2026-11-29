@@ -163,6 +163,52 @@ def artists(response: Response):
             item["count"] += 1
         return {"items": sorted(result.values(), key=lambda item: artist_key(item["name"])), "total": len(result)}
 
+def catalog_page(conn, where, params, sort, limit, offset):
+    args = {**params, "limit": limit, "offset": offset}
+    join = JOIN
+    if "patterns" in params:
+        clause = "(CASE WHEN EXISTS (SELECT 1 FROM store.catalog_products exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)"
+        if where.count(clause) != 1:
+            raise HTTPException(503, "Catalog unavailable")
+        exact = conn.execute(text("SELECT EXISTS(SELECT 1 FROM store.catalog_products WHERE ean=:exact_query)"), {"exact_query": args["exact_query"]}).scalar_one()
+        patterns = args.pop("patterns")
+        if exact:
+            where = where.replace(clause, "p.ean = :exact_query", 1)
+        else:
+            if conn.execute(text("SELECT revision,ddl_digest FROM store.catalog_search_schema_revision")).all() != [("search_v1", "338d73345e70a7cd2fe789b1940661e504eaf0310bfc9fd47e79d476f6e97616")]:
+                raise HTTPException(503, "Catalog unavailable")
+            args.pop("exact_query")
+            predicates = []
+            for i, pattern in enumerate(patterns):
+                key = "search_pat_" + str(i)
+                args[key] = pattern
+                predicates.append("x.search_text LIKE :" + key)
+            where = where.replace(clause, "(" + " AND ".join(predicates) + ")", 1)
+            order = SORT[sort]
+            outer = order.replace("p.", "page.").replace("r.", "page.")
+            sql = ("WITH matched AS MATERIALIZED (SELECT p.ean" + JOIN +
+                   " JOIN store.catalog_search_v1 x ON x.ean=p.ean " + where + "), "
+                   "page AS MATERIALIZED (SELECT " + COLS + JOIN +
+                   " JOIN matched m ON m.ean=p.ean ORDER BY " + order + " LIMIT :limit OFFSET :offset) "
+                   "SELECT totals.total AS search_total, page.* FROM (SELECT count(*) AS total FROM matched) totals "
+                   "LEFT JOIN page ON TRUE ORDER BY " + outer)
+            rows = [dict(row) for row in conn.execute(text(sql), args).mappings().all()]
+            if not rows:
+                raise HTTPException(503, "Catalog unavailable")
+            total = rows[0]["search_total"]
+            if any(row.pop("search_total") != total for row in rows):
+                raise HTTPException(503, "Catalog unavailable")
+            if rows[0]["ean"] is None:
+                if len(rows) != 1 or any(v is not None for v in rows[0].values()):
+                    raise HTTPException(503, "Catalog unavailable")
+                rows = []
+            return total, rows
+    total = conn.execute(text("SELECT count(*)" + join + where), args).scalar_one()
+    rows = conn.execute(text("SELECT " + COLS + join + where + " ORDER BY " +
+                        SORT[sort] + " LIMIT :limit OFFSET :offset"), args).mappings().all()
+    return total, rows
+
+
 @router.get("")
 def catalog(response: Response, q: str = Query("", max_length=160),
             category: Category = "all", in_stock: bool = False,
@@ -180,10 +226,7 @@ def catalog(response: Response, q: str = Query("", max_length=160),
                        if (artist_key(name) == selected if artist_exact else selected in artist_key(name))]
             where += (" AND " if where else " WHERE ") + "p.ean = ANY(CAST(:artist_eans AS text[]))"
             params["artist_eans"] = matches
-        total = conn.execute(text("SELECT count(*)" + JOIN + where), params).scalar_one()
-        rows = conn.execute(text("SELECT " + COLS + JOIN + where + " ORDER BY " +
-                            SORT[sort] + " LIMIT :limit OFFSET :offset"),
-                            {**params, "limit": limit, "offset": offset}).mappings().all()
+        total, rows = catalog_page(conn, where, params, sort, limit, offset)
         return {"items": [public_item(r) for r in rows], "total": total,
                 "limit": limit, "offset": offset, "sales_enabled": False,
                 "data_mode": "snapshot", "next_offset": offset + len(rows) if offset + len(rows) < total else None}
