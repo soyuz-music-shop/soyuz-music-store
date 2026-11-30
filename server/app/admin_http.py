@@ -154,6 +154,13 @@ def create_app(dsn,key,rate_key,trusted):
     @app.get('/api/v1/admin/session')
     def me(r:Request):
         with db() as c: s=session(r,c)
+        if r.query_params:
+            from app.admin_catalog import workspace
+            from fastapi import HTTPException
+            from fastapi.encoders import jsonable_encoder
+            try: return response(jsonable_encoder(workspace(r.query_params.multi_items())))
+            except HTTPException as e:
+                return response({'error': 'invalid_query' if e.status_code==400 else 'not_found' if e.status_code==404 else 'unavailable'}, e.status_code)
         return response({'role':'owner','csrf':csrf_for(r.cookies[COOKIE]),'mfa_enabled':s['mfa_enabled']})
     @app.post('/api/v1/admin/reauth')
     async def reauth(r:Request):
@@ -250,7 +257,7 @@ def create_app(dsn,key,rate_key,trusted):
             c.execute('UPDATE admin.ip_policy SET revision=revision+1,enabled=%s,entries=%s,pending_id=NULL,pending_enabled=NULL,pending_entries=NULL,pending_until=NULL WHERE singleton',(enabled,Jsonb(entries)));audit(c,s['account_id'],'ip_confirm',p['revision']+1)
         return response({'revision':p['revision']+1})
     ui=Path(__file__).resolve().parent/'admin_ui'
-    headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
+    headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src https://ir.ozone.ru; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
     @app.get('/admin/')
     def page(): return FileResponse(ui/'index.html',headers=headers,media_type='text/html')
     @app.get('/admin/admin.js')
