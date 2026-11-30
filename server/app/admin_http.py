@@ -153,7 +153,14 @@ def create_app(dsn,key,rate_key,trusted):
         return cookie_response(token,csrf)
     @app.get('/api/v1/admin/session')
     def me(r:Request):
-        with db() as c: s=session(r,c)
+        with db() as c:
+            s=session(r,c)
+            if 'content_media' in r.query_params:
+                from app.content_api import preview
+                require(len(r.query_params.multi_items())==1,400,'invalid_query')
+                from app.own_media import valid_sha
+                sha=r.query_params['content_media'];require(valid_sha(sha),400,'invalid_image')
+                return preview(c,sha)
         if r.query_params:
             from app.admin_catalog import workspace
             from fastapi import HTTPException
@@ -167,15 +174,39 @@ def create_app(dsn,key,rate_key,trusted):
         from app.admin_card_api import execute
         from app.card_overrides import CardError
         from fastapi.encoders import jsonable_encoder
+        from app.content_model import ContentError
+        from app import content_api
+        if r.query_params:
+            require(r.query_params.multi_items()==[('content_upload','1')],400,'invalid_query')
+            require(r.headers.get('origin')==ORIGIN)
+            require(r.headers.get('content-type','')=='application/octet-stream',415,'binary_required')
+            with db() as c:secure_session(r,c,False)
+            from app.own_media import MAX_BYTES
+            buf=bytearray()
+            async for part in r.stream():
+                require(len(buf)+len(part)<=MAX_BYTES,413,'body_too_large');buf.extend(part)
+            from PIL import Image,UnidentifiedImageError
+            from starlette.concurrency import run_in_threadpool
+            def save_image():
+                with db() as c:
+                    actor=secure_session(r,c,False)['account_id']
+                    result=content_api.upload(c,actor,bytes(buf));audit(c,actor,'content_upload');return result
+            try:return response(await run_in_threadpool(save_image))
+            except (ContentError,UnidentifiedImageError,Image.DecompressionBombError,Image.DecompressionBombWarning,OSError,ValueError):return response({'error':'image_rejected'},400)
         p=await payload(r,131072)
         try:
+            if isinstance(p.get('op'),str) and p['op'].startswith('content_'):
+                with db() as c:
+                    actor=secure_session(r,c,False)['account_id'];result=content_api.execute(c,actor,p)
+                    if p['op']=='content_publish':audit(c,actor,'content_publish',result['revision'])
+                return response(jsonable_encoder(result))
             with db() as c:
                 c.isolation_level=psycopg.IsolationLevel.REPEATABLE_READ
                 s=secure_session(r,c,False)
                 result=execute(c,s['account_id'],p)
                 if p['op']=='publish': audit(c,s['account_id'],'card_publish',result['revision'])
             return response(jsonable_encoder(result))
-        except CardError as e:
+        except (CardError,ContentError) as e:
             reason=str(e)
             return response({'error':reason},409 if reason in ('revision_conflict','draft_conflict','source_conflict','draft_missing') else 404 if reason=='not_found' else 400)
         except psycopg.errors.SerializationFailure:
@@ -275,7 +306,7 @@ def create_app(dsn,key,rate_key,trusted):
             c.execute('UPDATE admin.ip_policy SET revision=revision+1,enabled=%s,entries=%s,pending_id=NULL,pending_enabled=NULL,pending_entries=NULL,pending_until=NULL WHERE singleton',(enabled,Jsonb(entries)));audit(c,s['account_id'],'ip_confirm',p['revision']+1)
         return response({'revision':p['revision']+1})
     ui=Path(__file__).resolve().parent/'admin_ui'
-    headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src https://ir.ozone.ru; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
+    headers={'Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://ir.ozone.ru; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}
     @app.get('/admin/')
     def page(): return FileResponse(ui/'index.html',headers=headers,media_type='text/html')
     @app.get('/admin/admin.js')

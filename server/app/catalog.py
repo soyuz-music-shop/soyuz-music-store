@@ -56,6 +56,8 @@ def public_text(value):
     return value if isinstance(value, str) else None
 
 def image_url(value):
+    from app.card_overrides import own_sha
+    if own_sha(value): return value
     if not isinstance(value, str) or len(value) > 2048:
         return None
     try:
@@ -273,36 +275,21 @@ FEATURED_CONFIG = Path(__file__).resolve().parent / "storefront" / "featured.jso
 @router.get("/featured")
 def featured(response: Response):
     no_cache(response)
-    try:
-        config = json.loads(FEATURED_CONFIG.read_text(encoding="utf-8"))
-        slides = config["slides"]
-        if not isinstance(slides, list) or len(slides) > 100:
-            raise ValueError("invalid slides")
-    except (OSError, ValueError, KeyError, TypeError):
-        raise HTTPException(503, "Featured content unavailable") from None
-    if not config.get("enabled"):
-        return {"enabled": False, "slides": []}
-    candidates = []
-    for slide in slides:
-        if not isinstance(slide, dict):
-            continue
-        ean, image = slide.get("ean"), slide.get("image")
-        if not isinstance(ean, str) or not 1 <= len(ean) <= 240:
-            continue
-        if not isinstance(image, str) or not re.fullmatch(r"new-release-images/[a-zA-Z0-9._-]+\.webp", image):
-            continue
-        if not (FEATURED_CONFIG.parent / "assets" / image).is_file():
-            continue
-        candidates.append({"ean": ean, "image": "/assets/" + image,
-                           **{key: str(slide.get(key) or "")[:1000] for key in ("artist", "title", "text")}})
+    from app.content_public import published
     with read_catalog() as conn:
-        ids = set(conn.execute(text("SELECT p.ean" + JOIN + " WHERE p.ean = ANY(CAST(:ids AS text[]))"),
-                               {"ids": [s["ean"] for s in candidates]}).scalars())
-    return {"enabled": True, "title": str(config.get("title") or "Новинки")[:200],
-            "text": str(config.get("text") or "")[:2000],
-            "autoplay": config.get("autoplay") is True,
-            "intervalSeconds": min(20, max(3, int(config.get("intervalSeconds") or 5))),
-            "slides": [s for s in candidates if s["ean"] in ids]}
+        data=published(conn)
+    return data['carousel']
+
+@router.get("/content")
+def content(response:Response):
+    from app.content_public import published
+    no_cache(response)
+    with read_catalog() as conn:return published(conn)
+
+@router.get("/content-media/{sha}")
+def content_media(sha:str):
+    from app.content_public import media
+    with read_catalog() as conn:return media(conn,sha)
 
 @router.get("/item")
 def item(response: Response, ean: str = Query(..., min_length=1, max_length=240)):

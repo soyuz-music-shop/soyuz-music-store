@@ -21,3 +21,5 @@ main{max-width:1440px;padding:24px 32px}h1{font-size:clamp(28px,4vw,48px);letter
 @media(prefers-reduced-motion:reduce){.theme-toggle-thumb{transition:none}}
 
 .edit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.edit-field{min-width:0}.edit-field label{display:block}.edit-field textarea{width:100%;resize:vertical}.edit-field:has(textarea){grid-column:1/-1}.edit-actions{display:grid;gap:6px}.edit-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}.edit-field input:disabled,.edit-field textarea:disabled,.edit-field select:disabled{opacity:.7}@media(max-width:650px){.edit-fields{grid-template-columns:1fr}}
+
+.content-row{border:1px solid currentColor;border-radius:12px;padding:12px;margin:12px 0}.content-thumb{display:block;max-width:180px;max-height:180px;object-fit:contain}.content-row button{margin:4px}#content-editor label{display:block}#content-editor textarea{width:100%;min-height:80px}

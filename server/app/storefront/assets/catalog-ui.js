@@ -9,9 +9,10 @@ import {mountBasketUI} from './basket-ui.js?v=357';
   const currency = new Intl.NumberFormat('ru-RU', {style:'currency',currency:'RUB',maximumFractionDigits:2});
   const price = v => Number.isSafeInteger(v) && v >= 0 ? currency.format(v/100) : 'Цена уточняется';
   const make = (tag, cls, value) => {const e=document.createElement(tag); if(cls)e.className=cls; if(value!==undefined)e.textContent=String(value); return e;};
+  const allowedImage = u => typeof u==='string' && (u.startsWith('https://ir.ozone.ru/') || /^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(u));
   const image = (url, cls, alt='') => {
     const box=make('div',cls);
-    if(typeof url==='string' && url.startsWith('https://ir.ozone.ru/')){
+    if(allowedImage(url)){
       const img=make('img'); img.src=url; img.alt=alt; img.loading='lazy'; img.decoding='async'; img.referrerPolicy='no-referrer';
       img.addEventListener('error',()=>{box.replaceChildren(make('span','catalog-image-placeholder','Нет фото'));},{once:true});box.append(img);
     }else box.append(make('span','catalog-image-placeholder','Нет фото'));
@@ -37,7 +38,7 @@ import {mountBasketUI} from './basket-ui.js?v=357';
     el.tabIndex=0;el.setAttribute('aria-label','Подробнее: '+[name.artist,name.title].filter(Boolean).join(' — '));
     const colors={vinyl:'linear-gradient(135deg,#111,#6b5018)',cd:'linear-gradient(135deg,#1d2430,#5f6470)',tape:'linear-gradient(135deg,#111,#b18c30)',book:'linear-gradient(135deg,#171613,#876b32)',movie:'linear-gradient(135deg,#251b1b,#7a2020)'};
     const cover=make('div','cover');cover.style.setProperty('--cover',colors[x.category]||colors.vinyl);cover.dataset.mark=name.artist;
-    if(typeof x.image==='string'&&x.image.startsWith('https://ir.ozone.ru/')){
+    if(allowedImage(x.image)){
       cover.classList.add('has-image');const img=make('img','cover-image');img.src=x.image;img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
       img.addEventListener('error',()=>{img.remove();cover.classList.remove('has-image');},{once:true});cover.append(img);
     }
@@ -150,7 +151,7 @@ function displayName(x){
       const x=await get('/item',{ean});if(seq!==detailSeq||!dialog.open)return;
       if(x.ean!==ean||x.can_purchase!==false)throw Error('Unexpected product');
       const name=displayName(x);
-      const urls=[...new Set([x.image,...(x.images||[])])].filter(u=>typeof u==='string'&&u.startsWith('https://ir.ozone.ru/'));
+      const urls=[...new Set([x.image,...(x.images||[])])].filter(u=>allowedImage(u));
       const gallery=make('div','detail-gallery');
       if(urls.length){
         const big=make('img','detail-main-image');big.id='detail-main-image';big.src=urls[0];big.alt=name.title||name.artist;big.referrerPolicy='no-referrer';
@@ -258,7 +259,7 @@ function displayName(x){
   for(const el of document.querySelectorAll('[data-category-jump]:not(:disabled)'))el.addEventListener('click',()=>{const radio=document.querySelector('input[name=category][value="'+el.dataset.categoryJump+'"]');if(radio){radio.checked=true;load();$('#catalog').scrollIntoView();}});
   function initFeatured(config){
     const section=$('#new-carousel'),track=$('#featured-items'),dots=$('#featured-pagination'),prev=$('#featured-prev'),nextButton=$('#featured-next');
-    const slides=(Array.isArray(config.slides)?config.slides:[]).filter(s=>s&&typeof s.ean==='string'&&typeof s.image==='string'&&/^\/assets\/new-release-images\/[a-zA-Z0-9._-]+\.webp$/.test(s.image));
+    const slides=(Array.isArray(config.slides)?config.slides:[]).filter(s=>s&&typeof s.ean==='string'&&typeof s.image==='string'&&(/^\/assets\/new-release-images\/[a-zA-Z0-9._-]+\.webp$/.test(s.image)||/^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(s.image)));
     if(!config.enabled||!slides.length){section.hidden=true;return;}
     $('#featured-carousel-title').textContent=config.title||'Новинки';
     const subtitle=$('#featured-carousel-subtitle');subtitle.textContent=config.text||'';subtitle.hidden=!config.text;
@@ -331,7 +332,13 @@ function displayName(x){
   }
   const notificationUI=mountNotifications();
   const basketUI=mountBasketUI({getItem:ean=>get('/item',{ean}),onFavoritesChange:()=>load(true)});
-  get('/featured').then(initFeatured).catch(()=>{$('#new-carousel').hidden=true;});
+  function initContent(d){
+    initFeatured(d.carousel);
+    if(d.revision===0)return;
+    const a=d.about,title=$('#about-title'),copy=$('#about-copy');$('#about-eyebrow').textContent=a.eyebrow;title.textContent=a.title;title.style.whiteSpace='pre-line';title.style.fontSize=`clamp(28px,6vw,${a.heading_px}px)`;copy.replaceChildren();copy.style.fontSize=a.body_px+'px';for(const p of a.paragraphs){const n=make('p','',p);n.style.whiteSpace='pre-line';copy.append(n);}const signature=make('p','about-signature',a.signature);signature.style.whiteSpace='pre-line';copy.append(signature);
+    const banners=$('#content-banners');banners.replaceChildren();for(const b of d.banners){const row=make(b.ean?'button':'article','featured-item');if(b.ean){row.type='button';row.onclick=()=>openDetail(b.ean);}const img=make('img');img.src=b.image;img.alt='';img.loading='lazy';img.style.maxWidth='100%';img.style.maxHeight='280px';img.style.objectFit='contain';row.append(img,make('strong','featured-item-artist',b.title),make('span','featured-item-description',b.text));banners.append(row);}banners.hidden=!d.banners.length;
+  }
+  get('/content').then(initContent).catch(()=>{$('#new-carousel').hidden=true;});
   get('/summary').then(s=>{if(s.sales_enabled!==false||s.data_mode!=='snapshot')throw Error('Unexpected summary');$('#hero-count').textContent=s.total+' товаров';for(const el of document.querySelectorAll('[data-count]'))el.textContent=el.dataset.count==='all'?s.total:(s.categories[el.dataset.count]||0);
     if(Number.isSafeInteger(s.max_price_minor)&&s.max_price_minor>=0){
       const unrestricted=Number(range.value)===Number(range.max);

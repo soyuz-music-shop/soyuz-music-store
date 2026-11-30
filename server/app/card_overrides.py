@@ -17,7 +17,17 @@ def require(ok, code):
     if not ok:
         raise CardError(code)
 
+OWN_PREFIX = "/api/v1/catalog/content-media/"
+
+def own_sha(value):
+    import re
+    return value[len(OWN_PREFIX):] if isinstance(value,str) and re.fullmatch(re.escape(OWN_PREFIX)+r"[a-f0-9]{64}",value) else None
+
+def image_refs(fields):
+    return {s for v in [fields.get("primary_image"), *fields.get("images",[])] if (s := own_sha(v))}
+
 def url(value):
+    if own_sha(value): return value
     require(isinstance(value, str) and 0 < len(value) <= 2048 and not any(ord(c) < 33 or ord(c) == 127 for c in value), 'invalid_image')
     try:
         p = urlsplit(value)
