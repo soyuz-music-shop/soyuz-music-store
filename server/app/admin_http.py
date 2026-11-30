@@ -7,7 +7,8 @@ from fastapi.responses import JSONResponse, FileResponse
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from app.admin_policy import client_ip, allowed, networks, totp_step, unseal, recovery_digest
+from app.admin_policy import client_ip, allowed, networks, totp_step, unseal, seal, recovery_digest
+from app.admin_qr import enrollment_qr
 from app.auth_security import normalize_email, verify_password, hash_password, new_token, token_digest, csrf_matches, AuthBusy
 
 COOKIE='__Host-soyuz-admin-session'
@@ -73,10 +74,10 @@ def create_app(dsn,key,rate_key,trusted):
     def session(r,c,mutate=False,fresh=False):
         try: digest=token_digest(r.cookies.get(COOKIE))
         except ValueError: raise Denied(401,'unauthenticated')
-        s=c.execute('SELECT s.*,a.role,a.enabled FROM admin.sessions s JOIN admin.accounts a ON a.id=s.account_id WHERE s.digest=%s AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND a.enabled FOR UPDATE OF s,a',(digest,)).fetchone()
+        s=c.execute('SELECT s.*,a.role,a.enabled,a.mfa_cipher IS NOT NULL AS mfa_enabled FROM admin.sessions s JOIN admin.accounts a ON a.id=s.account_id WHERE s.digest=%s AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND a.enabled FOR UPDATE OF s,a',(digest,)).fetchone()
         require(s and s['role']=='owner',401,'unauthenticated')
         if mutate: require(csrf_matches(r.headers.get('x-csrf-token'),s['csrf_digest']))
-        if fresh: require(dbnow(c)-s['mfa_at']<=dt.timedelta(minutes=5),403,'fresh_mfa_required')
+        if fresh: require(s['strong_at'] is not None and s['strong_method']==('totp' if s['mfa_enabled'] else 'password') and dbnow(c)-s['strong_at']<=dt.timedelta(minutes=5),403,'fresh_auth_required')
         return s
     async def payload(r):
         require(r.headers.get('origin')==ORIGIN)
@@ -101,6 +102,31 @@ def create_app(dsn,key,rate_key,trusted):
     async def unavailable(r,e): return response({'error':'unavailable'},503)
     @app.exception_handler(AuthBusy)
     async def busy(r,e): return response({'error':'unavailable'},503)
+    def issue(c,aid,now,method):
+        token=new_token();csrf=csrf_for(token)
+        strong=now if method in ('password','totp') else None
+        c.execute('INSERT INTO admin.sessions(digest,account_id,csrf_digest,expires_at,mfa_at,strong_at,strong_method) VALUES (%s,%s,%s,%s,%s,%s,%s)',(token_digest(token),aid,token_digest(csrf),now+dt.timedelta(hours=8),now if method=='totp' else now-dt.timedelta(days=1),strong,method))
+        return token,csrf
+    def cookie_response(token,csrf,extra=None):
+        out=response({'csrf':csrf,'role':'owner',**(extra or {})});out.set_cookie(COOKIE,token,secure=True,httponly=True,samesite='strict',path='/');return out
+    def verify_totp(c,a,code,now):
+        step=totp_step(unseal(key,a['mfa_cipher'],a['id']),code,now.timestamp(),a['last_totp_step'])
+        require(step is not None,401,'invalid_credentials')
+        c.execute('UPDATE admin.accounts SET last_totp_step=%s WHERE id=%s',(step,a['id']))
+    def account(c,s):
+        return c.execute('SELECT * FROM admin.accounts WHERE id=%s FOR UPDATE',(s['account_id'],)).fetchone()
+    def secure_session(r,c,fresh=True):
+        s=session(r,c,True,fresh)
+        require(permits(r.state.admin_ip,read_policy(c,True),dbnow(c)))
+        return s
+    def rotate(c,aid,now,method):
+        c.execute('UPDATE admin.sessions SET revoked_at=clock_timestamp() WHERE account_id=%s AND revoked_at IS NULL',(aid,))
+        return issue(c,aid,now,method)
+    def new_codes(c,aid):
+        c.execute('DELETE FROM admin.recovery_codes WHERE account_id=%s',(aid,))
+        codes=[secrets.token_hex(16) for _ in range(10)]
+        for code in codes:c.execute('INSERT INTO admin.recovery_codes(digest,account_id) VALUES (%s,%s)',(recovery_digest(code),aid))
+        return codes
     @app.post('/api/v1/admin/login')
     async def login(r:Request):
         p=await payload(r);ip=r.state.admin_ip;limit('login_ip',ip,20)
@@ -110,26 +136,87 @@ def create_app(dsn,key,rate_key,trusted):
         with db() as c:
             a=c.execute('SELECT * FROM admin.accounts WHERE email=%s FOR UPDATE',(email,)).fetchone()
             require(verify_password(a['password_hash'] if a else dummy,p.get('password')) and a and a['enabled'],401,'invalid_credentials')
-            now=dbnow(c);code=p.get('code'); mode=p.get('mode','totp')
-            if mode=='totp':
-                step=totp_step(unseal(key,a['mfa_cipher'],a['id']),code,now.timestamp(),a['last_totp_step'])
-                require(step is not None,401,'invalid_credentials')
-                c.execute('UPDATE admin.accounts SET last_totp_step=%s WHERE id=%s',(step,a['id']));mfa_at=now
+            now=dbnow(c);code=p.get('code'); mode=p.get('mode','password')
+            if a['mfa_cipher'] is None:
+                require(mode=='password' and not code,401,'invalid_credentials');method='password'
+            elif mode=='password' and not code:
+                raise Denied(401,'mfa_required')
+            elif mode=='totp':
+                verify_totp(c,a,code,now);method='totp'
             elif mode=='recovery':
                 try: dig=recovery_digest(code)
                 except ValueError: raise Denied(401,'invalid_credentials')
-                require(c.execute('UPDATE admin.recovery_codes SET used_at=clock_timestamp() WHERE account_id=%s AND digest=%s AND used_at IS NULL',(a['id'],dig)).rowcount==1,401,'invalid_credentials')
-                # Recovery login permits basic access, not security mutations until fresh TOTP.
-                mfa_at=now-dt.timedelta(days=1)
+                require(c.execute('UPDATE admin.recovery_codes SET used_at=clock_timestamp() WHERE account_id=%s AND digest=%s AND used_at IS NULL',(a['id'],dig)).rowcount==1,401,'invalid_credentials');method='recovery'
             else: raise Denied(401,'invalid_credentials')
             require(permits(ip,read_policy(c,True),dbnow(c)))
-            token=new_token();csrf=csrf_for(token)
-            c.execute('INSERT INTO admin.sessions(digest,account_id,csrf_digest,expires_at,mfa_at) VALUES (%s,%s,%s,%s,%s)',(token_digest(token),a['id'],token_digest(csrf),now+dt.timedelta(hours=8),mfa_at));audit(c,a['id'],'login_'+mode)
-        out=response({'csrf':csrf,'role':'owner'});out.set_cookie(COOKIE,token,secure=True,httponly=True,samesite='strict',path='/');return out
+            token,csrf=issue(c,a['id'],now,method);audit(c,a['id'],'login_'+method)
+        return cookie_response(token,csrf)
     @app.get('/api/v1/admin/session')
     def me(r:Request):
-        with db() as c: session(r,c)
-        return response({'role':'owner','csrf':csrf_for(r.cookies[COOKIE])})
+        with db() as c: s=session(r,c)
+        return response({'role':'owner','csrf':csrf_for(r.cookies[COOKIE]),'mfa_enabled':s['mfa_enabled']})
+    @app.post('/api/v1/admin/reauth')
+    async def reauth(r:Request):
+        p=await payload(r);limit('reauth_ip',r.state.admin_ip,12)
+        with db() as c:
+            s=secure_session(r,c,False);a=account(c,s);now=dbnow(c)
+            require(verify_password(a['password_hash'],p.get('password')),401,'invalid_credentials')
+            method='password'
+            if a['mfa_cipher'] is not None: verify_totp(c,a,p.get('code'),now);method='totp'
+            else: require(not p.get('code'),401,'invalid_credentials')
+            c.execute('UPDATE admin.sessions SET strong_at=%s,strong_method=%s,mfa_at=%s WHERE digest=%s',(now,method,now if method=='totp' else now-dt.timedelta(days=1),s['digest']));audit(c,a['id'],'reauth_'+method)
+        return response({'ok':True})
+    @app.get('/api/v1/admin/mfa')
+    def mfa_status(r:Request):
+        with db() as c:
+            s=session(r,c);a=account(c,s);pending=a['pending_mfa_until'] is not None and a['pending_mfa_until']>dbnow(c)
+            if a['pending_mfa_until'] is not None and not pending:
+                c.execute('UPDATE admin.accounts SET pending_mfa_cipher=NULL,pending_mfa_until=NULL,pending_mfa_session=NULL WHERE id=%s',(a['id'],))
+            remaining=c.execute('SELECT count(*) AS n FROM admin.recovery_codes WHERE account_id=%s AND used_at IS NULL',(a['id'],)).fetchone()['n']
+        return response({'enabled':s['mfa_enabled'],'pending':pending,'recovery_remaining':remaining})
+    @app.post('/api/v1/admin/mfa/begin')
+    async def mfa_begin(r:Request):
+        body=await payload(r);limit('mfa_begin',r.state.admin_ip,8)
+        with db() as c:
+            s=secure_session(r,c);a=account(c,s);now=dbnow(c);require(a['mfa_cipher'] is None,409,'already_enabled')
+            require(verify_password(a['password_hash'],body.get('password')),401,'invalid_credentials')
+            seed=secrets.token_bytes(20);qr=enrollment_qr(seed,a['email']);cipher=seal(key,seed,a['id'])
+            c.execute('UPDATE admin.accounts SET pending_mfa_cipher=%s,pending_mfa_until=%s,pending_mfa_session=%s WHERE id=%s',(cipher,now+dt.timedelta(minutes=5),s['digest'],a['id']));audit(c,a['id'],'mfa_enrollment_started')
+        return response({**qr,'expires_seconds':300})
+    @app.post('/api/v1/admin/mfa/cancel')
+    async def mfa_cancel(r:Request):
+        await payload(r)
+        with db() as c:
+            s=secure_session(r,c);a=account(c,s);require(a['mfa_cipher'] is None,409,'already_enabled')
+            c.execute('UPDATE admin.accounts SET pending_mfa_cipher=NULL,pending_mfa_until=NULL,pending_mfa_session=NULL WHERE id=%s',(a['id'],));audit(c,a['id'],'mfa_enrollment_cancelled')
+        return response({'ok':True})
+    @app.post('/api/v1/admin/mfa/confirm')
+    async def mfa_confirm(r:Request):
+        p=await payload(r);limit('mfa_confirm',r.state.admin_ip,10)
+        with db() as c:
+            s=secure_session(r,c);a=account(c,s);now=dbnow(c)
+            require(a['mfa_cipher'] is None and a['pending_mfa_cipher'] is not None and a['pending_mfa_until']>now and a['pending_mfa_session']==s['digest'],409,'enrollment_expired_or_changed')
+            step=totp_step(unseal(key,a['pending_mfa_cipher'],a['id']),p.get('code'),now.timestamp(),-1);require(step is not None,401,'invalid_credentials')
+            c.execute('UPDATE admin.accounts SET mfa_cipher=pending_mfa_cipher,last_totp_step=%s,pending_mfa_cipher=NULL,pending_mfa_until=NULL,pending_mfa_session=NULL WHERE id=%s',(step,a['id']))
+            codes=new_codes(c,a['id']);token,csrf=rotate(c,a['id'],now,'totp');audit(c,a['id'],'mfa_enabled')
+        return cookie_response(token,csrf,{'recovery_codes':codes,'mfa_enabled':True})
+    @app.post('/api/v1/admin/mfa/disable')
+    async def mfa_disable(r:Request):
+        p=await payload(r);limit('mfa_disable',r.state.admin_ip,8)
+        with db() as c:
+            s=secure_session(r,c,False);a=account(c,s);now=dbnow(c);require(a['mfa_cipher'] is not None,409,'already_disabled')
+            require(verify_password(a['password_hash'],p.get('password')),401,'invalid_credentials');verify_totp(c,a,p.get('code'),now)
+            c.execute('UPDATE admin.accounts SET mfa_cipher=NULL,last_totp_step=-1,pending_mfa_cipher=NULL,pending_mfa_until=NULL,pending_mfa_session=NULL WHERE id=%s',(a['id'],))
+            c.execute('DELETE FROM admin.recovery_codes WHERE account_id=%s',(a['id'],));token,csrf=rotate(c,a['id'],now,'password');audit(c,a['id'],'mfa_disabled')
+        return cookie_response(token,csrf,{'mfa_enabled':False})
+    @app.post('/api/v1/admin/mfa/regenerate')
+    async def mfa_regenerate(r:Request):
+        p=await payload(r);limit('mfa_regenerate',r.state.admin_ip,8)
+        with db() as c:
+            s=secure_session(r,c,False);a=account(c,s);now=dbnow(c);require(a['mfa_cipher'] is not None,409,'mfa_disabled')
+            require(verify_password(a['password_hash'],p.get('password')),401,'invalid_credentials');verify_totp(c,a,p.get('code'),now)
+            codes=new_codes(c,a['id']);token,csrf=rotate(c,a['id'],now,'totp');audit(c,a['id'],'mfa_recovery_regenerated')
+        return cookie_response(token,csrf,{'recovery_codes':codes,'mfa_enabled':True})
     @app.post('/api/v1/admin/logout')
     async def logout(r:Request):
         await payload(r)
