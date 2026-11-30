@@ -79,12 +79,12 @@ def create_app(dsn,key,rate_key,trusted):
         if mutate: require(csrf_matches(r.headers.get('x-csrf-token'),s['csrf_digest']))
         if fresh: require(s['strong_at'] is not None and s['strong_method']==('totp' if s['mfa_enabled'] else 'password') and dbnow(c)-s['strong_at']<=dt.timedelta(minutes=5),403,'fresh_auth_required')
         return s
-    async def payload(r):
+    async def payload(r, maximum=32768):
         require(r.headers.get('origin')==ORIGIN)
         require(r.headers.get('content-type','').split(';')[0].strip().lower()=='application/json',415,'json_required')
         buf=bytearray()
         async for part in r.stream():
-            buf.extend(part);require(len(buf)<=32768,413,'body_too_large')
+            buf.extend(part);require(len(buf)<=maximum,413,'body_too_large')
         try: p=json.loads(buf)
         except (ValueError,UnicodeError): raise Denied(400,'invalid_json')
         require(isinstance(p,dict),400,'invalid_json'); return p
@@ -162,6 +162,24 @@ def create_app(dsn,key,rate_key,trusted):
             except HTTPException as e:
                 return response({'error': 'invalid_query' if e.status_code==400 else 'not_found' if e.status_code==404 else 'unavailable'}, e.status_code)
         return response({'role':'owner','csrf':csrf_for(r.cookies[COOKIE]),'mfa_enabled':s['mfa_enabled']})
+    @app.post('/api/v1/admin/session')
+    async def card_editor(r:Request):
+        from app.admin_card_api import execute
+        from app.card_overrides import CardError
+        from fastapi.encoders import jsonable_encoder
+        p=await payload(r,131072)
+        try:
+            with db() as c:
+                c.isolation_level=psycopg.IsolationLevel.REPEATABLE_READ
+                s=secure_session(r,c,False)
+                result=execute(c,s['account_id'],p)
+                if p['op']=='publish': audit(c,s['account_id'],'card_publish',result['revision'])
+            return response(jsonable_encoder(result))
+        except CardError as e:
+            reason=str(e)
+            return response({'error':reason},409 if reason in ('revision_conflict','draft_conflict','source_conflict','draft_missing') else 404 if reason=='not_found' else 400)
+        except psycopg.errors.SerializationFailure:
+            return response({'error':'revision_conflict'},409)
     @app.post('/api/v1/admin/reauth')
     async def reauth(r:Request):
         p=await payload(r);limit('reauth_ip',r.state.admin_ip,12)

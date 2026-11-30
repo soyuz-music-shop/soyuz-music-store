@@ -5,7 +5,7 @@ from fastapi import HTTPException, Response
 from app import catalog as cat
 
 CATEGORIES = {'all','vinyl','cd','tape','movie','book','other'}
-STATES = {'all','in_stock','out_of_stock','unpriced','priced'}
+STATES = {'all','in_stock','out_of_stock','unpriced','priced','hidden','visible'}
 SORTS = {'title','new','price-asc','price-desc'}
 
 def integer(value, low, high):
@@ -25,6 +25,7 @@ def params(pairs):
 def item(row, detail=False):
     v=cat.public_item(row,detail=detail)
     v['quantity']=int(row['quantity'])
+    if 'hidden' in row: v.update(hidden=row['hidden'],revision=row['revision'])
     return v
 
 def workspace(pairs):
@@ -37,14 +38,14 @@ def workspace(pairs):
         if len(q)>160 or category not in CATEGORIES or state not in STATES or sort not in SORTS: raise HTTPException(400,'invalid_query')
         limit=integer(p.get('limit','48'),1,100);offset=integer(p.get('offset','0'),0,50000)
         where,args=cat.filters(q,category,state=='in_stock',None)
-        extra={'out_of_stock':'s.quantity = 0','unpriced':"r.status <> 'MATCH'",'priced':"r.status = 'MATCH'"}.get(state)
+        extra={'out_of_stock':'s.quantity = 0','unpriced':"r.status <> 'MATCH'",'priced':"r.status = 'MATCH'",'hidden':'p.hidden','visible':'NOT p.hidden'}.get(state)
         if extra: where+=(' AND ' if where else ' WHERE ')+extra
         with cat.read_catalog() as c:
-            total,rows=cat.catalog_page(c,where,args,sort,limit,offset)
+            total,rows=cat.catalog_page(c,where,args,sort,limit,offset,include_hidden=True)
             return {'items':[item(r) for r in rows],'total':total,'offset':offset,'limit':limit,'next_offset':offset+len(rows) if rows and offset+len(rows)<total else None,'sales_enabled':False,'data_mode':'snapshot'}
     if view=='item' and set(p)=={'ean'} and 1<=len(p['ean'])<=240:
         with cat.read_catalog() as c:
-            row=c.execute(cat.text('SELECT '+cat.COLS+cat.JOIN+' WHERE p.ean = :ean'),{'ean':p['ean']}).mappings().one_or_none()
+            row=c.execute(cat.text('SELECT '+cat.COLS+',p.hidden,p.revision'+cat.JOIN.replace('store.catalog_effective_v1','store.catalog_effective_all_v1')+' WHERE p.ean = :ean'),{'ean':p['ean']}).mappings().one_or_none()
             if row is None: raise HTTPException(404,'not_found')
             return item(row,True)
     raise HTTPException(400,'invalid_query')

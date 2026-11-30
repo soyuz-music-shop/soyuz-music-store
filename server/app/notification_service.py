@@ -27,7 +27,7 @@ def set_waitlist(c, aid, ean, enabled, email_enabled):
         if old != email_enabled:
             q(c, 'UPDATE store.customer_waitlist_items SET email_enabled=:m,updated_at=clock_timestamp() WHERE account_id=:a AND ean=:e',a=aid,e=e,m=email_enabled)
         return
-    product = q(c, 'SELECT p.ean,s.quantity FROM store.catalog_products p LEFT JOIN store.catalog_stock s USING(ean) WHERE p.ean=:e',e=e).one_or_none()
+    product = q(c, 'SELECT p.ean,s.quantity FROM store.catalog_effective_v1 p LEFT JOIN store.catalog_stock s USING(ean) WHERE p.ean=:e',e=e).one_or_none()
     if product is None: raise PreferenceError('unknown_product')
     if product.quantity is None: raise PreferenceError('stock_unknown')
     if product.quantity != 0: raise PreferenceError('already_in_stock')
@@ -56,7 +56,7 @@ def set_newsletter(c,aid,enabled,scope,key):
 
 def view(c,aid):
     rows=q(c,'''SELECT w.ean,w.email_enabled,p.card->>'name' AS name,p.ean IS NOT NULL AS known,s.quantity
-        FROM store.customer_waitlist_items w LEFT JOIN store.catalog_products p USING(ean)
+        FROM store.customer_waitlist_items w LEFT JOIN store.catalog_effective_v1 p USING(ean)
         LEFT JOIN store.catalog_stock s USING(ean) WHERE w.account_id=:a ORDER BY w.created_at,w.ean''',a=aid).mappings()
     waitlist=[]
     for r in rows:

@@ -24,7 +24,7 @@ def page_offset(value):
 def inbox(c,aid,offset=0):
     rows=q(c,'''SELECT n.id,n.created_at,n.read_at,e.kind,e.ean,e.occurred_at,p.card->>'name' AS name
         FROM store.customer_notifications n JOIN store.customer_notification_events e ON e.id=n.event_id
-        LEFT JOIN store.catalog_products p ON p.ean=e.ean WHERE n.account_id=:a
+        LEFT JOIN store.catalog_effective_v1 p ON p.ean=e.ean WHERE n.account_id=:a
         ORDER BY n.created_at DESC,n.id DESC LIMIT 51 OFFSET :o''',a=aid,o=offset).mappings().all()
     count=q(c,'SELECT count(*) FROM store.customer_notifications WHERE account_id=:a AND read_at IS NULL',a=aid).scalar_one()
     items=[dict(id=str(r['id']),kind=r['kind'],ean=r['ean'],name=r['name'],occurred_at=r['occurred_at'].isoformat(),created_at=r['created_at'].isoformat(),read_at=r['read_at'].isoformat() if r['read_at'] else None) for r in rows[:PAGE]]
@@ -54,7 +54,7 @@ def synthetic_event(c,*,event_key,kind,ean,occurred_at,previous_quantity,new_qua
     for aid in ids:
         _lock(c,aid)
         if not q(c,"SELECT 1 FROM store.customer_accounts WHERE id=:a AND email LIKE '%@example.invalid' AND display_name='M362 synthetic'",a=aid).scalar_one_or_none(): raise PreferenceError('invalid_recipients')
-    if not q(c,'SELECT 1 FROM store.catalog_products WHERE ean=:e',e=e).scalar_one_or_none(): raise PreferenceError('unknown_product')
+    if not q(c,'SELECT 1 FROM store.catalog_effective_v1 WHERE ean=:e',e=e).scalar_one_or_none(): raise PreferenceError('unknown_product')
     at=occurred_at.astimezone(timezone.utc)
     digest=hashlib.sha256(json.dumps([kind,e,at.isoformat(),previous_quantity,new_quantity,classification,[str(a) for a in ids]],ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
     eid=uuid.uuid4()

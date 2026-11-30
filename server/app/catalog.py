@@ -23,7 +23,7 @@ CATEGORY = """CASE
  WHEN 'DVD' THEN 'movie'
  WHEN 'Blu-ray' THEN 'movie'
  ELSE 'other' END END"""
-JOIN = """ FROM store.catalog_products p
+JOIN = """ FROM store.catalog_effective_v1 p
  JOIN store.catalog_stock s USING(ean)
  JOIN store.catalog_prices r USING(ean) """
 SORT = {
@@ -126,7 +126,7 @@ def filters(q, category, in_stock, max_price_minor, edition="all"):
             params["exact_query"] = q.strip()
         else:
             # AND across query tokens, independent of order; exact EAN is always accepted.
-            parts.append("(CASE WHEN EXISTS (SELECT 1 FROM store.catalog_products exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)")
+            parts.append("(CASE WHEN EXISTS (SELECT 1 FROM store.catalog_effective_v1 exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)")
             params.update(exact_query=q.strip(), patterns=["%" + token + "%" for token in tokens])
     if edition != "all":
         parts.append(":edition_name = ANY(regexp_split_to_array(lower(btrim(coalesce(p.card->>'edition',''))), '[[:space:]]*[;,|·][[:space:]]*'))")
@@ -172,14 +172,23 @@ def artists(response: Response):
             item["count"] += 1
         return {"items": sorted(result.values(), key=lambda item: artist_key(item["name"])), "total": len(result)}
 
-def catalog_page(conn, where, params, sort, limit, offset):
+def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False):
     args = {**params, "limit": limit, "offset": offset}
     join = JOIN
+    cols = COLS
+    relation = "store.catalog_effective_v1"
+    search_relation = "store.catalog_effective_search_v1"
+    if include_hidden:
+        relation = "store.catalog_effective_all_v1"
+        search_relation = "store.catalog_effective_search_all_v1"
+        join = JOIN.replace("store.catalog_effective_v1",relation)
+        cols += ",p.hidden,p.revision"
+        where = where.replace("store.catalog_effective_v1",relation)
     if "patterns" in params:
-        clause = "(CASE WHEN EXISTS (SELECT 1 FROM store.catalog_products exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)"
+        clause = "(CASE WHEN EXISTS (SELECT 1 FROM " + relation + " exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)"
         if where.count(clause) != 1:
             raise HTTPException(503, "Catalog unavailable")
-        exact = conn.execute(text("SELECT EXISTS(SELECT 1 FROM store.catalog_products WHERE ean=:exact_query)"), {"exact_query": args["exact_query"]}).scalar_one()
+        exact = conn.execute(text("SELECT EXISTS(SELECT 1 FROM " + relation + " WHERE ean=:exact_query)"), {"exact_query": args["exact_query"]}).scalar_one()
         patterns = args.pop("patterns")
         if exact:
             where = where.replace(clause, "p.ean = :exact_query", 1)
@@ -195,9 +204,9 @@ def catalog_page(conn, where, params, sort, limit, offset):
             where = where.replace(clause, "(" + " AND ".join(predicates) + ")", 1)
             order = SORT[sort]
             outer = order.replace("p.", "page.").replace("r.", "page.")
-            sql = ("WITH matched AS MATERIALIZED (SELECT p.ean" + JOIN +
-                   " JOIN store.catalog_search_v1 x ON x.ean=p.ean " + where + "), "
-                   "page AS MATERIALIZED (SELECT " + COLS + JOIN +
+            sql = ("WITH matched AS MATERIALIZED (SELECT p.ean" + join +
+                   " JOIN " + search_relation + " x ON x.ean=p.ean " + where + "), "
+                   "page AS MATERIALIZED (SELECT " + cols + join +
                    " JOIN matched m ON m.ean=p.ean ORDER BY " + order + " LIMIT :limit OFFSET :offset) "
                    "SELECT totals.total AS search_total, page.* FROM (SELECT count(*) AS total FROM matched) totals "
                    "LEFT JOIN page ON TRUE ORDER BY " + outer)
@@ -213,7 +222,7 @@ def catalog_page(conn, where, params, sort, limit, offset):
                 rows = []
             return total, rows
     total = conn.execute(text("SELECT count(*)" + join + where), args).scalar_one()
-    rows = conn.execute(text("SELECT " + COLS + join + where + " ORDER BY " +
+    rows = conn.execute(text("SELECT " + cols + join + where + " ORDER BY " +
                         SORT[sort] + " LIMIT :limit OFFSET :offset"), args).mappings().all()
     return total, rows
 
