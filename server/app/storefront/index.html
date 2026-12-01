@@ -14,15 +14,15 @@
   <link rel="preload" href="/assets/fonts/manrope-variable.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/assets/fonts/manrope.css?v=335">
   <script src="/assets/theme-init.js?v=335"></script>
-  <link rel="stylesheet" href="/assets/styles.css?v=365">
+  <link rel="stylesheet" href="/assets/styles.css?v=420">
   
   
   
   
   <link rel="stylesheet" href="/assets/preview.css?v=335">
   <script src="/assets/preview.js?v=335" defer></script>
-  <script type="module" src="/assets/catalog-ui.js?v=417b"></script>
-  <script src="/assets/account-entry.js?v=346" defer></script>
+  <script type="module" src="/assets/catalog-ui.js?v=420r1"></script>
+  <script src="/assets/account-entry.js?v=420" defer></script>
 </head>
 <body>
   <header class="site-header" id="top">
@@ -41,10 +41,11 @@
       <input id="header-search" type="search" placeholder="Поиск по каталогу…" autocomplete="off" maxlength="160" aria-label="Поиск по каталогу">
       <button class="search-button" type="submit">Поиск</button>
     </form>
-    <button class="icon-button account-button" id="account-button" type="button" aria-label="Личный кабинет">
+    <button class="icon-button account-button" id="account-button" type="button" aria-label="Войти">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 21a8 8 0 0 0-16 0m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg>
       <span class="account-label" id="account-label">Войти</span>
     </button>
+    <nav id="profile-panel" class="profile-panel" aria-label="Навигация профиля" hidden><div class="profile-heading"><span class="profile-avatar"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 21a8 8 0 0 0-16 0m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></svg></span><div><strong>Мой профиль</strong><span>Вы авторизованы</span></div></div><div class="profile-links"><button type="button" class="profile-action" data-profile-action="orders"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm0 10 9-5M12 13 3 8m9 5v8"/></svg><span>Мои заказы</span><span class="profile-chevron" aria-hidden="true">›</span></button><button type="button" class="profile-action" data-profile-action="favorites"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.6l-1-1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8Z"/></svg><span>Избранное</span><span class="profile-chevron" aria-hidden="true">›</span></button><a href="/account.html?section=waitlist" class="profile-action"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l-3 2"/></svg><span>Лист ожидания</span><span class="profile-chevron" aria-hidden="true">›</span></a><button type="button" class="profile-action" data-profile-action="notifications"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>Уведомления</span><span class="profile-chevron" aria-hidden="true">›</span></button><a href="/account.html?section=subscriptions" class="profile-action"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/></svg><span>Подписки</span><span class="profile-chevron" aria-hidden="true">›</span></a><a href="/account.html?section=data" class="profile-action"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m9 3-1 3-3 1-2 4 2 2v3l3 2 1 3h6l1-3 3-2v-3l2-2-2-4-3-1-1-3Z"/></svg><span>Мои данные</span><span class="profile-chevron" aria-hidden="true">›</span></a></div><p id="profile-status" role="status" hidden></p><button type="button" class="profile-action profile-logout" data-profile-action="logout"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3H4v18h6m4-15 6 6-6 6m6-6H8"/></svg><span>Выйти</span></button></nav>
     <button class="icon-button" id="notification-button" type="button" aria-label="Открыть уведомления">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
       <span class="counter gold" id="notification-count" hidden>0</span>

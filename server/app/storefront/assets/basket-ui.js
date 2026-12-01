@@ -36,6 +36,7 @@ export function mountBasketUI({getItem,onFavoritesChange}){
   total.textContent=snapshot.mode==='account'?money(snapshot.cart_total_minor):unknown?'Уточняется':money(sum);$('#cart-total').title=snapshot.mode==='guest'?'Предварительная сумма; количество товара не подтверждено':'Сумма доступных по снимку позиций';
  }
  header.addEventListener('click',()=>{if(ready())setFavorites(!favoriteMode);});$('#favorites-back').addEventListener('click',()=>setFavorites(false));cartButton.addEventListener('click',()=>{dialog.showModal();void renderCart();});$('#cart-close').addEventListener('click',()=>dialog.close());dialog.addEventListener('close',()=>{renderSeq++;});$('#basket-retry').addEventListener('click',refresh);
+ window.addEventListener('soyuz-account-change',()=>{basket.invalidate();void refresh();});
  window.addEventListener('storage',e=>{if([STORAGE_KEY,signalKey,'soyuz-account-change-v1'].includes(e.key)){if(e.key==='soyuz-account-change-v1'){basket.invalidate();}void refresh();}});window.addEventListener('pageshow',e=>{if(e.persisted){basket.invalidate();void refresh();}});window.addEventListener('focus',()=>void refresh());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refresh();});
  void refresh();return {bindFavorite,bindBuy,favoritesOnly:()=>favoriteMode,favoriteEans};
 }

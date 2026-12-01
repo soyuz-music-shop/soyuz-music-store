@@ -684,3 +684,21 @@ html, body { max-width: 100%; }
 .sort-field::after { content: ""; position: absolute; right: 18px; top: 50%; width: 8px; height: 8px; border-right: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 #sort-select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 @media (forced-colors: active) { .sort-field::after { display: none; } #sort-select { appearance: auto; } }
+
+/* M420: authenticated header navigation; no change to grid columns. */
+.profile-panel { position:absolute; top:calc(100% + 6px); right:4vw; width:min(340px,calc(100vw - 20px)); max-height:calc(100dvh - 82px); overflow:auto; overscroll-behavior:contain; padding:16px; border:1px solid var(--line); border-radius:18px; background:var(--white); color:var(--ink); box-shadow:var(--shadow); z-index:60; }
+.profile-heading { display:flex; align-items:center; gap:12px; padding:4px 0 17px; }
+.profile-heading strong,.profile-heading div > span { display:block; }
+.profile-heading strong { font-size:18px; }
+.profile-heading div > span { color:var(--green); font-size:13px; }
+.profile-avatar { width:46px; height:46px; flex:none; display:grid; place-items:center; border-radius:50%; background:var(--surface-soft); }
+.profile-panel svg { width:23px; height:23px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.profile-links { border-block:1px solid var(--line); padding:10px 0; }
+.profile-action { display:flex; align-items:center; gap:12px; min-height:46px; width:100%; padding:8px; border:0; border-radius:8px; background:transparent; color:inherit; font:inherit; font-size:15px; text-align:left; text-decoration:none; cursor:pointer; }
+.profile-action:hover,.profile-action:focus-visible { background:var(--surface-soft); }
+.profile-action:disabled { opacity:.55; cursor:wait; }
+.profile-chevron { margin-left:auto; color:var(--muted); font-size:24px; }
+.profile-logout { color:#b64b3b; margin-top:10px; }
+:root[data-theme="dark"] .profile-logout { color:#ff9c8d; }
+#profile-status { font-size:13px; padding:8px; margin:4px 0; }
+@media (max-width:900px) { .profile-panel { right:10px; max-height:calc(100dvh - 124px); } }
