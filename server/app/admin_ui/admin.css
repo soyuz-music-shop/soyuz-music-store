@@ -23,3 +23,52 @@ main{max-width:1440px;padding:24px 32px}h1{font-size:clamp(28px,4vw,48px);letter
 .edit-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.edit-field{min-width:0}.edit-field label{display:block}.edit-field textarea{width:100%;resize:vertical}.edit-field:has(textarea){grid-column:1/-1}.edit-actions{display:grid;gap:6px}.edit-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto}.edit-field input:disabled,.edit-field textarea:disabled,.edit-field select:disabled{opacity:.7}@media(max-width:650px){.edit-fields{grid-template-columns:1fr}}
 
 .content-row{border:1px solid currentColor;border-radius:12px;padding:12px;margin:12px 0}.content-thumb{display:block;max-width:180px;max-height:180px;object-fit:contain}.content-row button{margin:4px}#content-editor label{display:block}#content-editor textarea{width:100%;min-height:80px}
+
+/* M419: restore the legacy SOYUZ MUSIC visual vocabulary; no behavior changes. */
+@font-face{font-family:Manrope;src:url('/assets/fonts/manrope-variable.ttf') format('truetype');font-style:normal;font-weight:400 800;font-display:swap}
+:root{--gold:#aa7b14;--shadow:0 18px 55px rgba(30,24,12,.09);--button-height:44px}
+:root[data-theme=light]{--gold:#aa7b14;--shadow:0 18px 55px rgba(30,24,12,.09)}
+:root[data-theme=dark]{--gold:#c69220;--shadow:0 18px 55px rgba(0,0,0,.28)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--gold:#c69220;--shadow:0 18px 55px rgba(0,0,0,.28)}}
+body{font-family:Manrope,Arial,sans-serif;font-size:15px;line-height:1.55}
+main{width:min(1480px,94vw);max-width:none;padding:0 0 70px;margin:auto}
+main>header{min-height:70px;position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--paper) 94%,transparent);backdrop-filter:blur(16px);padding:10px 0;gap:16px}
+.admin-brand{display:flex;align-items:center;gap:12px;min-width:0;font-weight:800;line-height:1.25;color:var(--ink)}
+.admin-brand img{width:46px;height:46px;object-fit:contain;flex:0 0 auto}
+:root[data-theme=dark] .admin-brand img{filter:brightness(0) saturate(100%) invert(72%) sepia(66%) saturate(684%) hue-rotate(358deg) brightness(91%) contrast(87%)}
+.header-actions>a{font-weight:800;text-decoration:none}
+.admin-intro{padding:42px 0 20px}
+.admin-eyebrow{margin:0 0 12px;color:var(--gold);font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+h1{max-width:100%;margin:0;font-size:clamp(38px,5vw,72px);line-height:1.02;letter-spacing:-.055em;font-weight:800;overflow-wrap:anywhere}
+#status{margin:0 0 20px;color:var(--muted);font-size:13px;font-weight:700;overflow-wrap:anywhere}#status:empty{display:none}
+.workspace{grid-template-columns:230px minmax(0,1fr);gap:24px}
+aside{top:86px;padding:14px;border-radius:22px;box-shadow:var(--shadow)}
+aside button{border:0;border-radius:14px;min-height:var(--button-height);padding:11px 15px;font-weight:700}
+aside button[aria-current=page]{background:var(--soft);color:var(--ink);box-shadow:inset 3px 0 var(--gold);font-weight:800}
+aside button:not([aria-current=page]):hover{background:var(--soft)}
+aside>#logout{margin-top:12px;border-top:1px solid var(--line);border-radius:0;color:var(--muted)}
+section{border-radius:22px;padding:28px;box-shadow:var(--shadow)}
+#login{max-width:600px}
+h2{font-size:clamp(24px,2.4vw,32px);line-height:1.15;letter-spacing:-.035em;font-weight:800;margin:0 0 20px}
+.section-head{gap:14px}.section-head h2{margin:0}
+h3{font-size:22px;line-height:1.25;letter-spacing:-.025em;font-weight:800}
+h4{font-size:18px;line-height:1.3;letter-spacing:-.02em;margin:0 0 12px}
+label{font-size:13px;font-weight:700;color:var(--muted);margin:14px 0}
+input:not([type=checkbox]),textarea,select{min-width:0;border:1px solid var(--line);border-radius:11px;background:var(--paper);color:var(--ink);padding:11px 12px;min-height:var(--button-height);font:inherit;font-weight:500;max-width:100%}
+textarea{resize:vertical;line-height:1.5}input[type=checkbox]{accent-color:var(--gold);width:16px;height:16px;vertical-align:middle;margin:0 7px 0 0}
+input:not([type=checkbox]):focus,textarea:focus,select:focus{border-color:var(--gold);outline:2px solid color-mix(in srgb,var(--gold) 35%,transparent);outline-offset:1px}
+button:not(.theme-toggle){min-height:var(--button-height);padding:11px 18px;border-radius:999px;font-weight:800;font-size:13px;background:linear-gradient(135deg,#9b6c0d,#c99c31);color:#fff;line-height:1.2;white-space:normal;overflow-wrap:anywhere}
+button:not(.theme-toggle):not(:disabled):hover{filter:brightness(1.06)}
+aside button:not(.theme-toggle){background:transparent;color:var(--ink);text-align:left;border-radius:14px;font-size:14px;padding:11px 14px}
+aside button[aria-current=page]:not(.theme-toggle){background:var(--soft)}
+#logout,#close-detail,#prev-page,#next-page,#overview-refresh,#refresh,#mfa-cancel,#recovery-close,.edit-actions button:first-child{background:var(--paper);color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.48;cursor:not-allowed}
+.stats{gap:14px;margin:22px 0}.stats article{padding:20px;border-radius:18px;background:var(--paper)}.stats strong{font-size:clamp(26px,3vw,34px);line-height:1.2;font-weight:800}
+.admin-toolbar{gap:12px;margin:24px 0 18px}.admin-toolbar label{font-size:12px}
+#catalog-rows{display:grid;gap:10px}.product-row{border:1px solid var(--line);border-radius:15px;padding:12px;background:var(--paper);grid-template-columns:68px minmax(0,1fr) minmax(88px,110px) minmax(80px,100px) auto}.product-row img,.photo-placeholder{width:68px;height:68px;border-radius:10px}.product-row h3{font-size:15px}.edit-actions{gap:6px}.edit-actions button{margin:0}
+dialog{width:min(980px,94vw);padding:28px;border-radius:22px;box-shadow:var(--shadow)}.edit-fields{gap:16px}.edit-field{padding:14px;background:var(--paper);border:1px solid var(--line);border-radius:15px}.edit-field label{margin:0 0 8px}.edit-preview{background:var(--paper);border-radius:12px;padding:12px}
+#content-editor h3{margin:28px 0 16px;padding-top:20px;border-top:1px solid var(--line)}#content-editor h3:first-child{border-top:0;padding-top:0}.content-row{border:1px solid var(--line);border-radius:18px;background:var(--paper);padding:22px;margin:14px 0;box-shadow:none}.content-row input:not([type=checkbox]),.content-row textarea{background:var(--surface)}
+.security-card{padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--paper);margin:18px 0}.security-card h2{font-size:28px}.security-card input:not([type=checkbox]),.security-card textarea,.security-card select{background:var(--surface)}.security-card p{overflow-wrap:anywhere}
+@media(max-width:1100px){.workspace{grid-template-columns:195px minmax(0,1fr);gap:18px}.admin-toolbar{grid-template-columns:1fr 1fr}.admin-toolbar label:first-child{grid-column:1/-1}.product-row{grid-template-columns:64px minmax(0,1fr) auto}.product-row .price,.product-row .qty{grid-column:2}.product-row .edit-actions{grid-column:3;grid-row:1/4}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){main{width:calc(100% - 28px);padding-bottom:32px}main>header{min-height:62px;flex-wrap:wrap;gap:6px}.admin-brand img{width:36px;height:36px}.admin-brand{font-size:13px;gap:8px}.header-actions{gap:8px}.header-actions>a{font-size:12px}.admin-intro{padding:26px 0 16px}h1{font-size:clamp(30px,8vw,46px)}.workspace{grid-template-columns:1fr;gap:14px}aside{position:static;padding:10px}aside nav{display:flex;flex-wrap:wrap;gap:4px}aside nav button:not(.theme-toggle){width:auto;margin:0;padding:10px 12px;font-size:12px}aside>#logout{width:auto;margin-top:8px;border:1px solid var(--line);border-radius:14px}section,dialog{padding:18px}.stats article{padding:14px}.content-row,.security-card,.edit-field{padding:14px}.section-head{align-items:flex-start}.product-row{grid-template-columns:54px minmax(0,1fr);gap:8px}.product-row img,.photo-placeholder{width:54px;height:54px}.product-row .edit-actions{grid-row:auto;grid-column:1/-1;display:flex;flex-wrap:wrap}.product-row .price,.product-row .qty{grid-column:2}.admin-toolbar{gap:10px}.edit-fields{grid-template-columns:1fr}.detail-grid{grid-template-columns:1fr}.section-head select{width:100%}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
