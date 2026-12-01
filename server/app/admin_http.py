@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from app.admin_policy import client_ip, allowed, networks, totp_step, unseal, seal, recovery_digest
 from app.admin_qr import enrollment_qr
+from app import admin_management as management
 from app.auth_security import normalize_email, verify_password, hash_password, new_token, token_digest, csrf_matches, AuthBusy
 
 COOKIE='__Host-soyuz-admin-session'
@@ -71,11 +72,12 @@ def create_app(dsn,key,rate_key,trusted):
         with db() as c:
             row=c.execute("INSERT INTO admin.rate_limits(bucket,attempts,until_at) VALUES (%s,1,clock_timestamp()+interval '60 seconds') ON CONFLICT(bucket) DO UPDATE SET attempts=CASE WHEN admin.rate_limits.until_at<=clock_timestamp() THEN 1 ELSE LEAST(admin.rate_limits.attempts+1,1000000) END,until_at=CASE WHEN admin.rate_limits.until_at<=clock_timestamp() THEN clock_timestamp()+interval '60 seconds' ELSE admin.rate_limits.until_at END RETURNING attempts",(bucket,)).fetchone()
         require(row['attempts']<=maximum,429,'rate_limited')
-    def session(r,c,mutate=False,fresh=False):
+    def session(r,c,mutate=False,fresh=False,allow_pending=False):
         try: digest=token_digest(r.cookies.get(COOKIE))
         except ValueError: raise Denied(401,'unauthenticated')
-        s=c.execute('SELECT s.*,a.role,a.enabled,a.mfa_cipher IS NOT NULL AS mfa_enabled FROM admin.sessions s JOIN admin.accounts a ON a.id=s.account_id WHERE s.digest=%s AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND a.enabled FOR UPDATE OF s,a',(digest,)).fetchone()
-        require(s and s['role']=='owner',401,'unauthenticated')
+        s=c.execute('SELECT s.*,a.role,a.enabled,a.permissions,a.must_change_password,a.mfa_cipher IS NOT NULL AS mfa_enabled FROM admin.sessions s JOIN admin.accounts a ON a.id=s.account_id WHERE s.digest=%s AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND a.enabled FOR UPDATE OF s,a',(digest,)).fetchone()
+        require(s and s['role'] in ('owner','administrator'),401,'unauthenticated')
+        require(allow_pending or not s['must_change_password'],403,'password_change_required')
         if mutate: require(csrf_matches(r.headers.get('x-csrf-token'),s['csrf_digest']))
         if fresh: require(s['strong_at'] is not None and s['strong_method']==('totp' if s['mfa_enabled'] else 'password') and dbnow(c)-s['strong_at']<=dt.timedelta(minutes=5),403,'fresh_auth_required')
         return s
@@ -108,7 +110,7 @@ def create_app(dsn,key,rate_key,trusted):
         c.execute('INSERT INTO admin.sessions(digest,account_id,csrf_digest,expires_at,mfa_at,strong_at,strong_method) VALUES (%s,%s,%s,%s,%s,%s,%s)',(token_digest(token),aid,token_digest(csrf),now+dt.timedelta(hours=8),now if method=='totp' else now-dt.timedelta(days=1),strong,method))
         return token,csrf
     def cookie_response(token,csrf,extra=None):
-        out=response({'csrf':csrf,'role':'owner',**(extra or {})});out.set_cookie(COOKIE,token,secure=True,httponly=True,samesite='strict',path='/');return out
+        out=response({'csrf':csrf,**(extra or {})});out.set_cookie(COOKIE,token,secure=True,httponly=True,samesite='strict',path='/');return out
     def verify_totp(c,a,code,now):
         step=totp_step(unseal(key,a['mfa_cipher'],a['id']),code,now.timestamp(),a['last_totp_step'])
         require(step is not None,401,'invalid_credentials')
@@ -150,25 +152,27 @@ def create_app(dsn,key,rate_key,trusted):
             else: raise Denied(401,'invalid_credentials')
             require(permits(ip,read_policy(c,True),dbnow(c)))
             token,csrf=issue(c,a['id'],now,method);audit(c,a['id'],'login_'+method)
-        return cookie_response(token,csrf)
+        return cookie_response(token,csrf,{'role':a['role'],'must_change_password':a['must_change_password']})
     @app.get('/api/v1/admin/session')
     def me(r:Request):
         with db() as c:
-            s=session(r,c)
+            s=session(r,c,allow_pending=not r.query_params)
             if 'content_media' in r.query_params:
+                require(management.permit(s,'content') or management.permit(s,'catalog'))
                 from app.content_api import preview
                 require(len(r.query_params.multi_items())==1,400,'invalid_query')
                 from app.own_media import valid_sha
                 sha=r.query_params['content_media'];require(valid_sha(sha),400,'invalid_image')
                 return preview(c,sha)
-        if r.query_params:
-            from app.admin_catalog import workspace
-            from fastapi import HTTPException
-            from fastapi.encoders import jsonable_encoder
-            try: return response(jsonable_encoder(workspace(r.query_params.multi_items())))
-            except HTTPException as e:
-                return response({'error': 'invalid_query' if e.status_code==400 else 'not_found' if e.status_code==404 else 'unavailable'}, e.status_code)
-        return response({'role':'owner','csrf':csrf_for(r.cookies[COOKIE]),'mfa_enabled':s['mfa_enabled']})
+            if r.query_params:
+                from app.admin_catalog import workspace
+                from fastapi import HTTPException
+                from fastapi.encoders import jsonable_encoder
+                view=r.query_params.get('view');require(view in management.VIEWS,400,'invalid_query');require(management.permit(s,management.VIEWS[view]))
+                try: return response(jsonable_encoder(workspace(r.query_params.multi_items())))
+                except HTTPException as e:
+                    return response({'error': 'invalid_query' if e.status_code==400 else 'not_found' if e.status_code==404 else 'unavailable'}, e.status_code)
+            return response({'role':s['role'],'permissions':s['permissions'],'must_change_password':s['must_change_password'],'csrf':csrf_for(r.cookies[COOKIE]),'mfa_enabled':s['mfa_enabled']})
     @app.post('/api/v1/admin/session')
     async def card_editor(r:Request):
         from app.admin_card_api import execute
@@ -180,7 +184,8 @@ def create_app(dsn,key,rate_key,trusted):
             require(r.query_params.multi_items()==[('content_upload','1')],400,'invalid_query')
             require(r.headers.get('origin')==ORIGIN)
             require(r.headers.get('content-type','')=='application/octet-stream',415,'binary_required')
-            with db() as c:secure_session(r,c,False)
+            with db() as c:
+                ss=secure_session(r,c,False);require(management.permit(ss,'content') or management.permit(ss,'catalog'))
             from app.own_media import MAX_BYTES
             buf=bytearray()
             async for part in r.stream():
@@ -189,26 +194,48 @@ def create_app(dsn,key,rate_key,trusted):
             from starlette.concurrency import run_in_threadpool
             def save_image():
                 with db() as c:
-                    actor=secure_session(r,c,False)['account_id']
+                    ss=secure_session(r,c,False);require(management.permit(ss,'content') or management.permit(ss,'catalog'));actor=ss['account_id']
                     result=content_api.upload(c,actor,bytes(buf));audit(c,actor,'content_upload');return result
             try:return response(await run_in_threadpool(save_image))
             except (ContentError,UnidentifiedImageError,Image.DecompressionBombError,Image.DecompressionBombWarning,OSError,ValueError):return response({'error':'image_rejected'},400)
         p=await payload(r,131072)
         try:
+            op=p.get('op')
+            if op=='admin_change_password':
+                require(set(p)=={'op','old_password','password','code'},400,'invalid_request');limit('admin_password',r.state.admin_ip,8)
+                with db() as c:
+                    ss=session(r,c,True,allow_pending=True);a=account(c,ss);require(a['role']=='administrator');now=dbnow(c)
+                    require(verify_password(a['password_hash'],p['old_password']) and p['old_password']!=p['password'],401,'invalid_credentials')
+                    if a['mfa_cipher'] is not None: verify_totp(c,a,p['code'],now)
+                    else: require(not p['code'],400,'invalid_request')
+                    h=hash_password(p['password']);c.execute('UPDATE admin.accounts SET password_hash=%s,must_change_password=false WHERE id=%s',(h,a['id']));management.revoke(c,a['id']);audit(c,a['id'],'admin_password_changed')
+                out=response({'ok':True});out.delete_cookie(COOKIE,secure=True,httponly=True,samesite='strict',path='/');return out
+            if isinstance(op,str) and (op.startswith('customer_') or op.startswith('customers_') or op.startswith('admin_') or op in ('admins_list','management_audit')):
+                reading=op in ('customers_list','customer_detail','admins_list','management_audit')
+                limit('management_read' if reading else 'management_write',r.state.admin_ip,120 if reading else 12)
+                with db() as c:
+                    ss=secure_session(r,c,not reading);result=management.run(c,ss,p)
+                return response(jsonable_encoder(result))
             if isinstance(p.get('op'),str) and p['op'].startswith('content_'):
                 with db() as c:
-                    actor=secure_session(r,c,False)['account_id'];result=content_api.execute(c,actor,p)
+                    ss=secure_session(r,c,False);require(management.permit(ss,'content'));actor=ss['account_id'];result=content_api.execute(c,actor,p)
                     if p['op']=='content_publish':audit(c,actor,'content_publish',result['revision'])
                 return response(jsonable_encoder(result))
             with db() as c:
                 c.isolation_level=psycopg.IsolationLevel.REPEATABLE_READ
-                s=secure_session(r,c,False)
+                s=secure_session(r,c,False);require(management.permit(s,'catalog'))
                 result=execute(c,s['account_id'],p)
                 if p['op']=='publish': audit(c,s['account_id'],'card_publish',result['revision'])
             return response(jsonable_encoder(result))
+        except management.ManagementError as e:
+            reason=str(e);return response({'error':reason},403 if reason=='forbidden' else 404 if reason=='not_found' else 409 if reason in ('owner_protected','retention_required','admin_limit') else 400)
+        except psycopg.errors.UniqueViolation:
+            return response({'error':'conflict'},409)
         except (CardError,ContentError) as e:
             reason=str(e)
             return response({'error':reason},409 if reason in ('revision_conflict','draft_conflict','source_conflict','draft_missing') else 404 if reason=='not_found' else 400)
+        except ValueError:
+            return response({'error':'invalid_request'},400)
         except psycopg.errors.SerializationFailure:
             return response({'error':'revision_conflict'},409)
     @app.post('/api/v1/admin/reauth')
@@ -255,7 +282,7 @@ def create_app(dsn,key,rate_key,trusted):
             step=totp_step(unseal(key,a['pending_mfa_cipher'],a['id']),p.get('code'),now.timestamp(),-1);require(step is not None,401,'invalid_credentials')
             c.execute('UPDATE admin.accounts SET mfa_cipher=pending_mfa_cipher,last_totp_step=%s,pending_mfa_cipher=NULL,pending_mfa_until=NULL,pending_mfa_session=NULL WHERE id=%s',(step,a['id']))
             codes=new_codes(c,a['id']);token,csrf=rotate(c,a['id'],now,'totp');audit(c,a['id'],'mfa_enabled')
-        return cookie_response(token,csrf,{'recovery_codes':codes,'mfa_enabled':True})
+        return cookie_response(token,csrf,{'recovery_codes':codes,'mfa_enabled':True,'role':a['role']})
     @app.post('/api/v1/admin/mfa/disable')
     async def mfa_disable(r:Request):
         p=await payload(r);limit('mfa_disable',r.state.admin_ip,8)
@@ -264,7 +291,7 @@ def create_app(dsn,key,rate_key,trusted):
             require(verify_password(a['password_hash'],p.get('password')),401,'invalid_credentials');verify_totp(c,a,p.get('code'),now)
             c.execute('UPDATE admin.accounts SET mfa_cipher=NULL,last_totp_step=-1,pending_mfa_cipher=NULL,pending_mfa_until=NULL,pending_mfa_session=NULL WHERE id=%s',(a['id'],))
             c.execute('DELETE FROM admin.recovery_codes WHERE account_id=%s',(a['id'],));token,csrf=rotate(c,a['id'],now,'password');audit(c,a['id'],'mfa_disabled')
-        return cookie_response(token,csrf,{'mfa_enabled':False})
+        return cookie_response(token,csrf,{'mfa_enabled':False,'role':a['role']})
     @app.post('/api/v1/admin/mfa/regenerate')
     async def mfa_regenerate(r:Request):
         p=await payload(r);limit('mfa_regenerate',r.state.admin_ip,8)
@@ -272,23 +299,23 @@ def create_app(dsn,key,rate_key,trusted):
             s=secure_session(r,c,False);a=account(c,s);now=dbnow(c);require(a['mfa_cipher'] is not None,409,'mfa_disabled')
             require(verify_password(a['password_hash'],p.get('password')),401,'invalid_credentials');verify_totp(c,a,p.get('code'),now)
             codes=new_codes(c,a['id']);token,csrf=rotate(c,a['id'],now,'totp');audit(c,a['id'],'mfa_recovery_regenerated')
-        return cookie_response(token,csrf,{'recovery_codes':codes,'mfa_enabled':True})
+        return cookie_response(token,csrf,{'recovery_codes':codes,'mfa_enabled':True,'role':a['role']})
     @app.post('/api/v1/admin/logout')
     async def logout(r:Request):
         await payload(r)
         with db() as c:
-            s=session(r,c,True);c.execute('UPDATE admin.sessions SET revoked_at=clock_timestamp() WHERE digest=%s',(s['digest'],));audit(c,s['account_id'],'logout')
+            s=session(r,c,True,allow_pending=True);c.execute('UPDATE admin.sessions SET revoked_at=clock_timestamp() WHERE digest=%s',(s['digest'],));audit(c,s['account_id'],'logout')
         out=response({'ok':True});out.delete_cookie(COOKIE,secure=True,httponly=True,samesite='strict',path='/');return out
     @app.get('/api/v1/admin/ip')
     def get_policy(r:Request):
         with db() as c:
-            session(r,c);p=read_policy(c);enabled,entries,pending=effective(p,dbnow(c))
+            require(session(r,c)['role']=='owner');p=read_policy(c);enabled,entries,pending=effective(p,dbnow(c))
         return response({'revision':p['revision'],'enabled':enabled,'entries':entries,'pending_id':str(pending) if pending else None,'ip':r.state.admin_ip})
     @app.post('/api/v1/admin/ip/stage')
     async def stage(r:Request):
         body=await payload(r)
         with db() as c:
-            s=session(r,c,True,True);p=read_policy(c,True);now=dbnow(c)
+            s=session(r,c,True,True);require(s['role']=='owner');p=read_policy(c,True);now=dbnow(c)
             require(permits(r.state.admin_ip,p,now));require(effective(p,now)[2] is None,409,'pending_exists')
             require(type(body.get('revision')) is int and body['revision']==p['revision'],409,'stale_revision')
             enabled=body.get('enabled');require(type(enabled) is bool,400,'invalid_policy')
@@ -301,7 +328,7 @@ def create_app(dsn,key,rate_key,trusted):
     async def confirm(r:Request):
         body=await payload(r)
         with db() as c:
-            s=session(r,c,True,True);p=read_policy(c,True);now=dbnow(c);enabled,entries,pid=effective(p,now)
+            s=session(r,c,True,True);require(s['role']=='owner');p=read_policy(c,True);now=dbnow(c);enabled,entries,pid=effective(p,now)
             require(pid is not None and str(pid)==body.get('pending_id'),409,'pending_expired_or_changed');require(permits(r.state.admin_ip,p,now))
             c.execute('UPDATE admin.ip_policy SET revision=revision+1,enabled=%s,entries=%s,pending_id=NULL,pending_enabled=NULL,pending_entries=NULL,pending_until=NULL WHERE singleton',(enabled,Jsonb(entries)));audit(c,s['account_id'],'ip_confirm',p['revision']+1)
         return response({'revision':p['revision']+1})
