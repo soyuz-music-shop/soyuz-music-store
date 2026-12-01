@@ -702,3 +702,16 @@ html, body { max-width: 100%; }
 :root[data-theme="dark"] .profile-logout { color:#ff9c8d; }
 #profile-status { font-size:13px; padding:8px; margin:4px 0; }
 @media (max-width:900px) { .profile-panel { right:10px; max-height:calc(100dvh - 124px); } }
+
+/* M421: account at the right edge, standalone preference dialogs. */
+.profile-heading > div { min-width:0; overflow-wrap:anywhere; }
+@media (max-width:900px) { #notification-button {grid-column:4;} #theme-toggle {grid-column:5;} #favorites-button {grid-column:6;} #cart-button {grid-column:7;} .account-button {grid-column:8;} }
+.profile-preferences-dialog { max-height:82dvh; overflow:auto; }
+.profile-preferences-dialog h2 {font-size:clamp(24px,5vw,36px);overflow-wrap:anywhere;}
+.profile-preferences-dialog .auth-waitlist,.profile-preferences-dialog .auth-newsletter {margin-top:14px;padding-top:14px;}
+.profile-preferences-dialog .auth-waitlist-list {max-height:48dvh;}
+.profile-preferences-dialog #newsletter-form label:not(.newsletter-switch) {display:grid;gap:7px;min-width:0;}
+.profile-preferences-dialog #newsletter-form select,.profile-preferences-dialog #newsletter-form input[type="search"] {min-height:46px;box-sizing:border-box;font:inherit;}
+.profile-preferences-dialog #notification-refresh {margin-top:12px;min-height:44px;}
+#profile-preferences-status:empty {display:none;}
+@media(max-width:480px){.profile-preferences-dialog{padding:16px;}}

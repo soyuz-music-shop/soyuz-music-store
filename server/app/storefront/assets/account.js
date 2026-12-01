@@ -48,7 +48,7 @@
   $('#email-change-form').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;setBusy(true);try{await request('change-email-request',{email:$('#new-email').value.trim(),password:$('#email-password').value},csrfToken());message('Запрос принят. Проверьте новый почтовый ящик.',true);}catch(e){message(e.code==='invalid_credentials'?'Неверный текущий пароль.':e.message);}finally{hidePasswords();$('#email-change-form').reset();setBusy(false);}});
   $('#delete-form').addEventListener('submit',async e=>{e.preventDefault();if(busy||!$('#delete-confirm').checked)return;if(!window.confirm('Удалить аккаунт без возможности восстановления?'))return;setBusy(true);try{await request('delete',{password:$('#delete-password').value,confirm:true},csrfToken());$('#email').value='';setMode('login','Аккаунт удален.');}catch(e){message(e.code==='invalid_credentials'?'Неверный текущий пароль.':e.message);}finally{hidePasswords();$('#delete-form').reset();setBusy(false);}});
   // Allowlisted navigation only; never interpret verification/reset fragments as sections.
-  const targetId=action||hash?null:({data:'profile-form',waitlist:'profile-waitlist',subscriptions:'profile-subscriptions'})[new URLSearchParams(location.search).get('section')];
+  const targetId=action||hash?null:({data:'profile-form'})[new URLSearchParams(location.search).get('section')];
   if(typeof targetId==='string'){
     const target=document.getElementById(targetId);
     const reveal=()=>{if(!target||target.closest('[hidden]'))return;observer.disconnect();target.focus({preventScroll:true});target.scrollIntoView({block:'start'});};
