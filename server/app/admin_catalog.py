@@ -30,6 +30,18 @@ def item(row, detail=False):
 
 def workspace(pairs):
     p=params(pairs); view=p.pop('view',None)
+    if view in ('reports','price_issues'):
+        from app import admin_reports as reports
+        if view=='reports':
+            if p: raise HTTPException(400,'invalid_query')
+            with cat.read_catalog() as c:
+                try: return reports.snapshot(c)
+                except ValueError: raise HTTPException(503,'unavailable') from None
+        if not set(p)<= {'q','status','limit','offset'}: raise HTTPException(400,'invalid_query')
+        try: args=reports.filter_args(p.get('q',''),p.get('status','all'),integer(p.get('limit','50'),1,100),integer(p.get('offset','0'),0,100000))
+        except ValueError: raise HTTPException(400,'invalid_query') from None
+        with cat.read_catalog() as c:
+            return reports.price_issues(c,**args)
     if view=='overview' and not p:
         return cat.summary(Response())
     if view=='catalog':
