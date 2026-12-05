@@ -194,6 +194,7 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
             with db.begin() as c: return svc.delete_account(c,req.cookies.get(SESSION_COOKIE),req.headers.get('x-csrf-token'),d['password'])
         result=await run_in_threadpool(work)
         if result=='forbidden': raise Rejected(403)
+        if result=='retention_required': return reply({'ok':False,'error':'retention_required'},409)
         if result!='ok': return reply({'ok':False,'error':'invalid_credentials'},401)
         res=reply({'ok':True})
         res.delete_cookie(SESSION_COOKIE,path='/',secure=True,httponly=True,samesite='lax')

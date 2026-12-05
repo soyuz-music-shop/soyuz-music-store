@@ -210,6 +210,19 @@ def create_app(dsn,key,rate_key,trusted):
                     else: require(not p['code'],400,'invalid_request')
                     h=hash_password(p['password']);c.execute('UPDATE admin.accounts SET password_hash=%s,must_change_password=false WHERE id=%s',(h,a['id']));management.revoke(c,a['id']);audit(c,a['id'],'admin_password_changed')
                 out=response({'ok':True});out.delete_cookie(COOKIE,secure=True,httponly=True,samesite='strict',path='/');return out
+            if op in ('order_statistics','customer_order_statistics'):
+                from app import admin_order_statistics as stats
+                individual=op=='customer_order_statistics'
+                limit('order_statistics',r.state.admin_ip,30)
+                with db() as c:
+                    ss=secure_session(r,c,False)
+                    require(management.permit(ss,'customers_read' if individual else 'reports'))
+                    stats.filters(p,individual)
+                    if individual: management.run(c,ss,{'op':'customer_detail','id':p['id']})
+                    try: result=stats.report(c,p,individual)
+                    except stats.StatisticsError as e:
+                        return response({'error':str(e)},422 if str(e)=='period_too_large' else 503)
+                return response(result)
             if isinstance(op,str) and (op.startswith('customer_') or op.startswith('customers_') or op.startswith('admin_') or op in ('admins_list','management_audit')):
                 reading=op in ('customers_list','customer_detail','admins_list','management_audit')
                 limit('management_read' if reading else 'management_write',r.state.admin_ip,120 if reading else 12)
@@ -238,6 +251,30 @@ def create_app(dsn,key,rate_key,trusted):
             return response({'error':'invalid_request'},400)
         except psycopg.errors.SerializationFailure:
             return response({'error':'revision_conflict'},409)
+    @app.get('/api/v1/admin/shadow-token')
+    def shadow_token_status(r:Request):
+        from app import admin_shadow_token as bridge
+        require(not r.query_params,400,'invalid_query')
+        try:
+            with db() as c:
+                require(session(r,c)['role']=='owner')
+                result=bridge.status(c)
+        except bridge.TokenError:
+            return response({'error':'not_initialized'},503)
+        return response(result)
+    @app.post('/api/v1/admin/shadow-token')
+    async def shadow_token_change(r:Request):
+        from app import admin_shadow_token as bridge
+        require(not r.query_params,400,'invalid_query')
+        p=await payload(r,1024)
+        limit('shadow_token_write',r.state.admin_ip,6)
+        try:
+            with db() as c:
+                s=secure_session(r,c,True);require(s['role']=='owner')
+                result=bridge.change(c,p,lambda event,revision:audit(c,s['account_id'],event,revision))
+        except bridge.TokenError as e:
+            return response({'error':str(e)},409 if str(e)=='revision_conflict' else 503 if str(e)=='not_initialized' else 400)
+        return response(result)
     @app.post('/api/v1/admin/reauth')
     async def reauth(r:Request):
         p=await payload(r);limit('reauth_ip',r.state.admin_ip,12)

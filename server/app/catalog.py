@@ -24,7 +24,7 @@ CATEGORY = """CASE
  WHEN 'Blu-ray' THEN 'movie'
  ELSE 'other' END END"""
 JOIN = """ FROM store.catalog_effective_v1 p
- JOIN store.catalog_stock s USING(ean)
+ JOIN store.storefront_shared_stock_v1 s USING(ean)
  JOIN store.catalog_prices r USING(ean) """
 SORT = {
     "title": "lower(p.card->>'name'), p.ean",
@@ -94,8 +94,8 @@ def public_item(row, detail=False):
         "price_minor": price, "currency": "RUB",
         "price_status": "available" if price is not None else "unavailable",
         "is_new": recent_publication(c.get("created_at")),
-        "in_stock_at_snapshot": row["quantity"] > 0,
-        "stock_as_of": row["source_updated_at"].isoformat(),
+        "in_stock_at_snapshot": row["quantity"] is not None and row["quantity"] > 0,
+        "stock_as_of": row["source_updated_at"].isoformat() if row["source_updated_at"] is not None else None,
         "sales_enabled": False, "can_purchase": False,
     }
     if detail:
@@ -249,7 +249,7 @@ def catalog(response: Response, q: str = Query("", max_length=160),
         total, rows = catalog_page(conn, where, params, sort, limit, offset)
         return {"items": [public_item(r) for r in rows], "total": total,
                 "limit": limit, "offset": offset, "sales_enabled": False,
-                "data_mode": "snapshot", "next_offset": offset + len(rows) if offset + len(rows) < total else None}
+                "data_mode": "shared", "next_offset": offset + len(rows) if offset + len(rows) < total else None}
 
 @router.get("/summary")
 def summary(response: Response):
@@ -257,6 +257,8 @@ def summary(response: Response):
     with read_catalog() as conn:
         totals = dict(conn.execute(text("""SELECT count(*) AS total,
             count(*) FILTER (WHERE s.quantity > 0) AS in_stock,
+            count(*) FILTER (WHERE s.quantity IS NULL) AS stock_unknown,
+            count(*) FILTER (WHERE s.quantity = 0) AS out_of_stock,
             count(*) FILTER (WHERE r.status = 'MATCH') AS priced,
             count(*) FILTER (WHERE r.status <> 'MATCH') AS unpriced,
             count(*) FILTER (WHERE s.quantity > 0 AND r.status = 'MATCH') AS priced_in_stock,
@@ -267,7 +269,7 @@ def summary(response: Response):
         categories = dict(conn.execute(text("SELECT " + CATEGORY + " AS category, count(*)" + JOIN + " GROUP BY 1")).all())
         imported = conn.execute(text("SELECT max(imported_at) FROM store.catalog_imports")).scalar_one()
         return {**totals, "categories": categories, "imported_at": imported,
-                "data_mode": "snapshot", "sales_enabled": False}
+                "data_mode": "shared", "sales_enabled": False}
 
 
 FEATURED_CONFIG = Path(__file__).resolve().parent / "storefront" / "featured.json"

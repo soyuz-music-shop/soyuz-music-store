@@ -64,11 +64,11 @@ def subscription_modes(c):
     return counts
 
 def integrations(c):
-    stock=one(c,"""SELECT count(*) AS rows,min(source_updated_at) AS oldest_source_update,max(source_updated_at) AS newest_source_update FROM store.catalog_stock""")
+    stock=one(c,"""SELECT count(quantity) AS rows, count(*) AS catalog_rows, count(*) FILTER (WHERE quantity IS NULL) AS unknown_rows, count(*) FILTER (WHERE quantity = 0) AS out_of_stock_rows, count(*) FILTER (WHERE quantity > 0) AS in_stock_rows, min(source_updated_at) AS oldest_source_update,max(source_updated_at) AS newest_source_update FROM store.storefront_shared_stock_v1""")
     price=one(c,"SELECT count(*) AS rows,count(DISTINCT etag) AS feed_versions FROM store.catalog_prices")
     present=one(c,"SELECT to_regclass('store.catalog_price_refreshes') IS NOT NULL AS present")['present']
     latest=rows(c,'SELECT applied_at,item_count,changed_count FROM store.catalog_price_refreshes ORDER BY id DESC LIMIT 1') if present else []
-    return {'stock_snapshot':stock,'price_snapshot':price,'last_price_refresh':latest[0] if latest else None,'sales_enabled':False,'order_integration':'not_enabled','payment':'not_enabled','delivery':'not_enabled'}
+    return {'stock_snapshot':stock,'price_snapshot':price,'last_price_refresh':latest[0] if latest else None,'sales_enabled':False,'order_integration':'sales_disabled','payment':'not_enabled','delivery':'not_enabled'}
 
 def snapshot(c):
     return {'customers':customers(c),'engagement':engagement(c),'subscription_modes':subscription_modes(c),'prices':price_summary(c),'integrations':integrations(c)}

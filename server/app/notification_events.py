@@ -22,12 +22,12 @@ def page_offset(value):
     return int(value)
 
 def inbox(c,aid,offset=0):
-    rows=q(c,'''SELECT n.id,n.created_at,n.read_at,e.kind,e.ean,e.occurred_at,p.card->>'name' AS name
+    rows=q(c,'''SELECT n.id,n.created_at,n.read_at,e.kind,e.ean,e.order_id,e.occurred_at,p.card->>'name' AS name
         FROM store.customer_notifications n JOIN store.customer_notification_events e ON e.id=n.event_id
         LEFT JOIN store.catalog_effective_v1 p ON p.ean=e.ean WHERE n.account_id=:a
         ORDER BY n.created_at DESC,n.id DESC LIMIT 51 OFFSET :o''',a=aid,o=offset).mappings().all()
     count=q(c,'SELECT count(*) FROM store.customer_notifications WHERE account_id=:a AND read_at IS NULL',a=aid).scalar_one()
-    items=[dict(id=str(r['id']),kind=r['kind'],ean=r['ean'],name=r['name'],occurred_at=r['occurred_at'].isoformat(),created_at=r['created_at'].isoformat(),read_at=r['read_at'].isoformat() if r['read_at'] else None) for r in rows[:PAGE]]
+    items=[dict(id=str(r['id']),kind=r['kind'],ean=r['ean'],order_id=r['order_id'],name=r['name'],occurred_at=r['occurred_at'].isoformat(),created_at=r['created_at'].isoformat(),read_at=r['read_at'].isoformat() if r['read_at'] else None) for r in rows[:PAGE]]
     return dict(items=items,unread_count=count,next_offset=offset+PAGE if len(rows)>PAGE and offset+PAGE<=10000 else None,delivery_enabled=False)
 
 def mark_read(c,aid,value):

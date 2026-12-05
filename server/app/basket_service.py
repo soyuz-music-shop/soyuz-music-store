@@ -31,7 +31,7 @@ def _lock(c,aid):
 
 def _product(c,e):
     return q(c,'''SELECT p.ean,p.card->>'name' AS name,s.quantity AS stock,pr.amount_minor,pr.status AS price_status
-      FROM store.catalog_effective_v1 p LEFT JOIN store.catalog_stock s USING(ean)
+      FROM store.catalog_effective_v1 p LEFT JOIN store.storefront_shared_stock_v1 s USING(ean)
       LEFT JOIN store.catalog_prices pr USING(ean) WHERE p.ean=:e''',e=e).mappings().one_or_none()
 
 def _count(c,aid,kind):
@@ -99,9 +99,9 @@ def view(c,aid):
         UNION ALL SELECT 'favorite',ean,CAST(NULL AS integer),created_at FROM store.customer_favorite_items WHERE account_id=:a)
       SELECT i.kind,i.ean,i.quantity,p.card->>'name' AS name,p.ean IS NOT NULL AS known,
         s.quantity AS stock,pr.amount_minor,pr.status AS price_status
-      FROM items i LEFT JOIN store.catalog_effective_v1 p USING(ean) LEFT JOIN store.catalog_stock s USING(ean)
+      FROM items i LEFT JOIN store.catalog_effective_v1 p USING(ean) LEFT JOIN store.storefront_shared_stock_v1 s USING(ean)
       LEFT JOIN store.catalog_prices pr USING(ean) ORDER BY i.kind,i.created_at,i.ean''',a=aid).mappings().all()
-    result={'cart':[],'favorites':[],'cart_quantity':0,'cart_total_minor':0,'sales_enabled':False,'stock_mode':'snapshot'}
+    result={'cart':[],'favorites':[],'cart_quantity':0,'cart_total_minor':0,'sales_enabled':False,'stock_mode':'shared'}
     for r in rows:
         n=r['quantity']; price=r['amount_minor'] if r['price_status']=='MATCH' else None
         if not r['known']: status='unknown_product'

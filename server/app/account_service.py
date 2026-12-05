@@ -181,11 +181,12 @@ def confirm_email_change(c, raw, password):
 
 
 def delete_account(c, raw, csrf, password):
-    # Only for the pre-commerce customer schema. Revisit retention before orders go live.
+    # Account lock is shared with checkout. All historical states require retention.
     validate_password(password)
     a=locked_session(c,raw,csrf)
     if not a: return 'forbidden'
     if not verify_password(a['password_hash'],password): return 'invalid_credentials'
+    if run(c,'SELECT 1 FROM store.shadow_bridge_orders_v1 WHERE account_id=:id LIMIT 1',id=str(a['id'])).scalar_one_or_none(): return 'retention_required'
     # FK cascades remove sessions, action tokens, their mail jobs, and security notices.
     # Rate-limit digests are retained until their ordinary expiry, preventing immediate abuse.
     deleted=run(c,'DELETE FROM store.customer_accounts WHERE id=:id RETURNING id',id=a['id']).scalar_one_or_none()

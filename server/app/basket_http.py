@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from app import basket_service as b
 from app import account_service as auth
+from app import checkout_service as checkout, shadow_protocol as protocol, customer_orders as orders
 from app.auth_security import SESSION_COOKIE,csrf_matches
 
 MAX_BODY=512*1024
@@ -76,23 +77,29 @@ def create_router(db,origin,rate_key):
         if n>(60 if mutate else 120): raise Reject(429,'too_many_requests')
         return raw,csrf,aid
     def work(req,kind,d):
-        raw,csrf,aid=authorize(req,kind!='view')
+        raw,csrf,aid=authorize(req,kind not in ('view','orders'))
         with db.begin() as c:
             extra={}
-            if kind=='view':
+            if kind in ('view','orders'):
                 s=auth.session(c,raw)
                 if not s or s['id']!=aid: raise Reject(401,'unauthenticated')
+                if kind=='orders': return orders.history(c,aid,req.query_params.get('after'),20)
             else:
                 if b.actor(c,raw,csrf)!=aid: raise Reject(403,'forbidden')
                 if kind=='cart': b.set_cart(c,aid,d['ean'],d['quantity'])
                 elif kind=='favorite': b.set_favorite(c,aid,d['ean'],d['enabled'])
                 elif kind=='merge': extra=merge_once(c,aid,d)
+                elif kind=='checkout': return checkout.checkout(c,aid,d['checkout_key'],d['lines'])
+                elif kind=='cancel': return orders.cancel(c,aid,d['order_id'])
             return {'ok':True,**b.view(c,aid),**extra}
     async def dispatch(req,kind,fields=None):
         try:
             d=await payload(req,origin,fields) if fields is not None else None
             return response(await run_in_threadpool(work,req,kind,d))
         except Reject as e: return response({'ok':False,'error':e.reason},e.status)
+        except protocol.Reject as e:
+            reason=str(e); status=404 if reason=='unknown_order' else 409 if reason in ('invalid_transition','checkout_disabled','checkout_conflict','cart_or_price_conflict','product_unavailable','price_unavailable','stale_stock','stock_withdrawn','insufficient_stock','invalid_cart_size') else 503 if reason=='not_initialized' else 400
+            return response({'ok':False,'error':reason},status)
         except b.BasketError as e:
             reason=str(e);status=403 if reason=='forbidden' else 404 if reason=='unknown_product' else 409 if reason in ('insufficient_snapshot_stock','price_unavailable','cart_limit','favorite_limit','merge_id_conflict','merge_receipt_limit') else 400
             return response({'ok':False,'error':reason},status)
@@ -106,4 +113,10 @@ def create_router(db,origin,rate_key):
     async def favorite(req:Request): return await dispatch(req,'favorite',('ean','enabled'))
     @router.post('/merge')
     async def merge(req:Request): return await dispatch(req,'merge',('merge_id','cart','favorites'))
+    @router.post('/checkout')
+    async def place_order(req:Request): return await dispatch(req,'checkout',('checkout_key','lines'))
+    @router.get('/orders')
+    async def order_history(req:Request): return await dispatch(req,'orders')
+    @router.post('/orders/cancel')
+    async def cancel_order(req:Request): return await dispatch(req,'cancel',('order_id',))
     return router

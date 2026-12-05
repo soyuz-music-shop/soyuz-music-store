@@ -27,7 +27,7 @@ def set_waitlist(c, aid, ean, enabled, email_enabled):
         if old != email_enabled:
             q(c, 'UPDATE store.customer_waitlist_items SET email_enabled=:m,updated_at=clock_timestamp() WHERE account_id=:a AND ean=:e',a=aid,e=e,m=email_enabled)
         return
-    product = q(c, 'SELECT p.ean,s.quantity FROM store.catalog_effective_v1 p LEFT JOIN store.catalog_stock s USING(ean) WHERE p.ean=:e',e=e).one_or_none()
+    product = q(c, 'SELECT p.ean,s.quantity FROM store.catalog_effective_v1 p LEFT JOIN store.storefront_shared_stock_v1 s USING(ean) WHERE p.ean=:e',e=e).one_or_none()
     if product is None: raise PreferenceError('unknown_product')
     if product.quantity is None: raise PreferenceError('stock_unknown')
     if product.quantity != 0: raise PreferenceError('already_in_stock')
@@ -57,7 +57,7 @@ def set_newsletter(c,aid,enabled,scope,key):
 def view(c,aid):
     rows=q(c,'''SELECT w.ean,w.email_enabled,p.card->>'name' AS name,p.ean IS NOT NULL AS known,s.quantity
         FROM store.customer_waitlist_items w LEFT JOIN store.catalog_effective_v1 p USING(ean)
-        LEFT JOIN store.catalog_stock s USING(ean) WHERE w.account_id=:a ORDER BY w.created_at,w.ean''',a=aid).mappings()
+        LEFT JOIN store.storefront_shared_stock_v1 s USING(ean) WHERE w.account_id=:a ORDER BY w.created_at,w.ean''',a=aid).mappings()
     waitlist=[]
     for r in rows:
         status='unknown_product' if not r['known'] else 'stock_unknown' if r['quantity'] is None else 'out_of_stock' if r['quantity']==0 else 'available_at_snapshot'
@@ -65,4 +65,4 @@ def view(c,aid):
     pref=q(c,'SELECT enabled,scope,artist_key,consent_at FROM store.customer_newsletter_preferences WHERE account_id=:a',a=aid).mappings().one_or_none()
     newsletter=dict(enabled=False,scope='all',artist_key=None,consent_at=None) if pref is None else dict(pref)
     if newsletter['consent_at'] is not None: newsletter['consent_at']=newsletter['consent_at'].isoformat()
-    return dict(waitlist=waitlist,newsletter=newsletter,delivery_enabled=False,stock_mode='snapshot')
+    return dict(waitlist=waitlist,newsletter=newsletter,delivery_enabled=False,stock_mode='shared')

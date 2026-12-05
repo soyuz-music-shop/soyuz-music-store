@@ -1,5 +1,6 @@
 // M356 candidate. No checkout, no stock writes, no cached account basket.
 export const STORAGE_KEY='soyuz-basket-v1';
+const CHECKOUT_KEY='soyuz-checkout-pending-v1:';
 const LOCK='soyuz-basket-v1';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ACCOUNT=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -25,16 +26,16 @@ function read(storage){
 }
 function guestView(s){return {mode:'guest',cart:s.cart.map(({ean,quantity})=>({ean,quantity})),favorites:s.favorites.map(({ean})=>({ean})),pending:!!s.pending,sales_enabled:false};}
 function serverView(j){
-  require(j&&j.ok===true&&j.sales_enabled===false&&j.stock_mode==='snapshot','invalid_response');
+  require(j&&j.ok===true&&typeof j.sales_enabled==='boolean'&&j.stock_mode==='shared','invalid_response');
   for(const [list,cart] of [[j.cart,true],[j.favorites,false]])require(Array.isArray(list)&&list.length<=300&&list.every(x=>x&&ean(x.ean)&&statuses.has(x.status)&&(x.name===null||typeof x.name==='string')&&(x.amount_minor===null||(Number.isSafeInteger(x.amount_minor)&&x.amount_minor>=0))&&(!cart||(qty(x.quantity)&&(x.line_total_minor===null||(Number.isSafeInteger(x.line_total_minor)&&x.line_total_minor>=0)))))&&distinct(list),'invalid_response');
   require(Number.isSafeInteger(j.cart_total_minor)&&j.cart_total_minor>=0&&j.cart_quantity===j.cart.reduce((n,x)=>n+x.quantity,0),'invalid_response');
-  return {mode:'account',cart:clone(j.cart),favorites:clone(j.favorites),cart_quantity:j.cart_quantity,cart_total_minor:j.cart_total_minor,sales_enabled:false,stock_mode:'snapshot'};
+  return {mode:'account',cart:clone(j.cart),favorites:clone(j.favorites),cart_quantity:j.cart_quantity,cart_total_minor:j.cart_total_minor,sales_enabled:j.sales_enabled,stock_mode:'shared'};
 }
 // All browser tabs using this module serialize operations on the same origin.
 // A missing lock/storage implementation is an explicit error, never a silent fallback.
 export function createBasket({storage,lock,fetcher,csrf,uuid,onState=()=>{}}){
   let current={mode:'unknown'}, generation=0, context=null;
-  const emit=s=>{current=s;onState(clone(s));return clone(s);};
+  const emit=s=>{if(s.mode==='account'&&context?.id)s={...s,checkoutPending:!!readCheckout(context.id)};current=s;onState(clone(s));return clone(s);};
   function invalidate(){generation++;context=null;emit({mode:'unknown'});}
   function fresh(g){require(g===generation,'stale_operation');}
   function save(s){storage.setItem(STORAGE_KEY,JSON.stringify(s));}
@@ -76,6 +77,9 @@ export function createBasket({storage,lock,fetcher,csrf,uuid,onState=()=>{}}){
     }else{j=await request('/api/v1/basket');await confirm(a,g);}
     return emit({...serverView(j),skipped:clone(report)});
   }
+  function checkoutLines(cart){require(Array.isArray(cart)&&cart.length>=1&&cart.length<=100,'checkout_cart_invalid');return cart.map(x=>{require(/^[0-9A-Za-z_-]{1,80}$/.test(x.ean)&&qty(x.quantity)&&Number.isSafeInteger(x.amount_minor)&&x.amount_minor>0&&x.amount_minor<=1000000000&&x.status==='available_at_snapshot','checkout_cart_invalid');return {ean:x.ean,quantity:x.quantity,unit_price_minor:x.amount_minor};}).sort((a,b)=>a.ean<b.ean?-1:a.ean>b.ean?1:0);}
+  function readCheckout(id){const raw=storage.getItem(CHECKOUT_KEY+id);if(raw===null)return null;let p;try{p=JSON.parse(raw);}catch(_){throw fail('checkout_pending_invalid');}require(keys(p,'checkout_key,lines')&&UUID.test(p.checkout_key)&&Array.isArray(p.lines)&&p.lines.length>=1&&p.lines.length<=100&&distinct(p.lines)&&p.lines.every(x=>keys(x,'ean,quantity,unit_price_minor')&&typeof x.ean==='string'&&/^[0-9A-Za-z_-]{1,80}$/.test(x.ean)&&qty(x.quantity)&&Number.isSafeInteger(x.unit_price_minor)&&x.unit_price_minor>0&&x.unit_price_minor<=1000000000),'checkout_pending_invalid');return p;}
+  function checkout(){const expected=context,view=current;return run(async g=>{const a=await identity(g);require(a&&expected&&context===expected&&a.id===expected.id&&a.token===expected.token,'session_changed');const s=read(storage);require(!s.pending&&!s.cart.length&&!s.favorites.length,'merge_refresh_required');let p=readCheckout(a.id);await confirm(a,g);if(!p){require(view.mode==='account'&&view.sales_enabled===true&&!view.mergeBlocked,'checkout_disabled');const lines=checkoutLines(view.cart);p={checkout_key:newId(),lines};storage.setItem(CHECKOUT_KEY+a.id,JSON.stringify(p));}let j;try{j=await request('/api/v1/basket/checkout',p,a.token);}catch(e){await confirm(a,g);if(e.status===409&&['checkout_disabled','cart_or_price_conflict','product_unavailable','price_unavailable','stale_stock','stock_withdrawn','insufficient_stock','invalid_cart_size'].includes(e.code)){storage.removeItem(CHECKOUT_KEY+a.id);await accountBasket(a,g,read(storage),false);}throw e;}require(ACCOUNT.test(j.order_id)&&typeof j.state==='string'&&typeof j.replayed==='boolean'&&j.currency==='RUB','invalid_response');await confirm(a,g);storage.removeItem(CHECKOUT_KEY+a.id);return j;});}
   function refresh(){return run(async g=>{const a=await identity(g),s=read(storage);fresh(g);context=a||{id:null,token:csrf()};return a?accountBasket(a,g,s,true):emit(guestView(s));});}
   function mutate(kind,e,value){
     require(ean(e)&&(kind==='cart'?qty(value,true):typeof value==='boolean'),'invalid_input');
@@ -101,7 +105,7 @@ export function createBasket({storage,lock,fetcher,csrf,uuid,onState=()=>{}}){
       await confirm(a,g);return emit(serverView(j));
     });
   }
-  return {refresh,setCart:(e,n)=>mutate('cart',e,n),setFavorite:(e,v)=>mutate('favorite',e,v),invalidate,getState:()=>clone(current)};
+  return {refresh,checkout,setCart:(e,n)=>mutate('cart',e,n),setFavorite:(e,v)=>mutate('favorite',e,v),invalidate,getState:()=>clone(current)};
 }
 export function browserBasket(onState){
   return createBasket({storage:window.localStorage,lock:navigator.locks?.request.bind(navigator.locks),fetcher:window.fetch.bind(window),csrf:()=>document.cookie.split(';').map(x=>x.trim()).find(x=>x.startsWith('__Host-soyuz-csrf='))?.slice('__Host-soyuz-csrf='.length)||null,uuid:()=>crypto.randomUUID(),onState});
