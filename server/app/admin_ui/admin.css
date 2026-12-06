@@ -80,3 +80,5 @@ dialog{width:min(980px,94vw);padding:28px;border-radius:22px;box-shadow:var(--sh
 #view-customers,#view-admins,#view-password{min-width:0;overflow-wrap:anywhere}#admin-create,#admin-password-form{display:grid;gap:12px;max-width:760px}#view-admins fieldset{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px}#view-admins fieldset label{display:flex;align-items:center;gap:6px;min-width:0}#view-admins fieldset input{width:auto;min-height:0}#view-admins article button{margin:5px 5px 5px 0}#view-admins article input[type=password]{max-width:100%;margin-top:8px}#customer-detail{margin-top:20px}#view-customers .admin-toolbar{grid-template-columns:repeat(3,minmax(0,1fr)) auto}@media(max-width:700px){#view-customers .admin-toolbar{grid-template-columns:1fr}}
 
 #shadow-token-secret { white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+
+#admin-confirm-dialog{width:min(480px,92vw)}#admin-confirm-dialog form{justify-content:flex-end}
