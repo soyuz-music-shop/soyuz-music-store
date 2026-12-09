@@ -28,7 +28,10 @@ def create_router(engine, *, restock_capture=None):
                     s=p.authorize(c,token(req))
                     if op=='health':
                         p.require(not req.query_params,'invalid_query')
-                        return {'contract':1,'epoch':s['epoch'],'checkout_enabled':s['checkout_enabled'],'capabilities':['orders_changes','stock_snapshot','orders_decisions','orders_reconcile','stock_state','stock_historical_replay','stock_withdrawal_v1','catalog_identity_v1']}
+                        return {'contract':1,'epoch':s['epoch'],'checkout_enabled':s['checkout_enabled'],'capabilities':['orders_changes','stock_snapshot','orders_decisions','orders_reconcile','stock_state','stock_historical_replay','stock_withdrawal_v1','catalog_identity_v1','catalog_projection_v1']}
+                    if op=='projection':
+                        p.require(not req.query_params,'invalid_query')
+                        return shadow_catalog.projection(c,s)
                     if op=='catalog':
                         p.require(not req.query_params,'invalid_query')
                         return shadow_catalog.snapshot(c,s)
@@ -55,6 +58,8 @@ def create_router(engine, *, restock_capture=None):
         except SQLAlchemyError:return reply({'error':'unavailable'},503)
     @r.get('/health')
     async def health(req:Request):return await dispatch(req,'health')
+    @r.get('/catalog/projection/v1')
+    async def projection(req:Request):return await dispatch(req,'projection')
     @r.get('/catalog/identity')
     async def catalog(req:Request):return await dispatch(req,'catalog')
     @r.get('/orders/changes')

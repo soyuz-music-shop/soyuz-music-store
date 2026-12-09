@@ -349,4 +349,6 @@ function displayName(x){
     }
     const date=new Date(s.imported_at);status('Каталог и цены по импорту '+(Number.isNaN(date.getTime())?'(дата не определена)':date.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК')+'. Наличие: shared. Продажи отключены.');}).catch(()=>status('Статистика импорта недоступна. Продажи отключены.'));
   load();
+  const linkedEan=new URLSearchParams(window.location.search).get('ean');
+  if(linkedEan && /^[0-9A-Za-z_-]{1,80}$/.test(linkedEan))openDetail(linkedEan);
 })();

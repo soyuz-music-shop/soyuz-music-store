@@ -19,3 +19,16 @@ def snapshot(conn, state):
     p.require(len(encoded) <= 4*1024*1024-1024, 'catalog_payload_hold')
     body['digest'] = hashlib.sha256(encoded).hexdigest()
     return body
+
+
+def projection(conn, state):
+    """One MVCC statement; only explicitly granted view, no customer fields."""
+    from app import store_projection_contract as c
+    rows=conn.execute(text("SELECT ean,ozon_product_id,ozon_offer_id,title,artist,media,visible,price_minor,quantity,stock_as_of FROM store.shadow_catalog_projection_v1 ORDER BY ean LIMIT 10001")).mappings().all()
+    items=[]
+    for row in rows:
+        r=dict(row)
+        r['stock_as_of']=r['stock_as_of'].isoformat() if r['stock_as_of'] is not None else None
+        r['url']=c.url(r['ean']) if r['visible'] else None
+        items.append(r)
+    return c.seal(state['epoch'],items)
