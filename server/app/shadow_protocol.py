@@ -5,7 +5,7 @@ transaction; the singleton row serializes cursors, stock and order transitions.
 from datetime import datetime, timezone
 import hashlib, hmac, json, re, secrets, uuid
 from sqlalchemy import (MetaData, Table, Column, String, Integer, BigInteger, Boolean,
-                        JSON, select, insert, update, func, and_)
+                        JSON, select, insert, update, func, and_, bindparam, case)
 
 metadata = MetaData(schema='store')
 control = Table('shadow_bridge_control_v1', metadata,
@@ -108,6 +108,50 @@ def changes(c,s,after,limit):
 def release_ready(c,k,version):
     c.execute(holds.delete().where(holds.c.ean==k,holds.c.release_version.is_not(None),holds.c.release_version<=version))
 
+def _historical_batch(c, checked, t, issued_at, *, epoch, sequence, restock_capture):
+    # The real restock hook is a no-op on historical input. Still call it for
+    # each accepted row, in original order, with exactly the original values.
+    # An arbitrary callback retains the legacy per-row path (see caller).
+    new=[]; changed=[]; withdrawals=[]; accepted=[]
+    for k,n,q,old,withdrawn in checked:
+        if withdrawn:
+            withdrawals.append(k);continue
+        if old and n<old['version']:continue
+        received=min(t,issued_at)
+        if old and n==old['version'] and not old['withdrawn']:
+            received=max(old['received_at'],received)
+        if old:
+            changed.append(dict(target_ean=k,new_version=n,new_quantity=q,new_received=received))
+        else:
+            new.append(dict(ean=k,version=n,quantity=q,received_at=received,withdrawn=False))
+        accepted.append((k,n,q,old))
+    if withdrawals:
+        c.execute(update(stock).where(stock.c.ean.in_(withdrawals)).values(withdrawn=True))
+    if new:c.execute(insert(stock),new)
+    if changed:
+        c.execute(update(stock).where(stock.c.ean==bindparam('target_ean')).values(
+            version=bindparam('new_version'),quantity=bindparam('new_quantity'),
+            received_at=bindparam('new_received'),withdrawn=False),changed)
+    if accepted:
+        versions={k:n for k,n,q,old in accepted}
+        c.execute(holds.delete().where(holds.c.ean.in_(versions),holds.c.release_version.is_not(None),
+            holds.c.release_version<=case(versions,value=holds.c.ean)))
+    if restock_capture is not None:
+        for k,n,q,old in accepted:
+            restock_capture(c,epoch=epoch,sequence=sequence,ean=k,version=n,issued_at=issued_at,old=old,quantity=q,clock=t,historical=True)
+
+
+def _batch_hook_safe(hook):
+    if hook is None:return True
+    # Only the actual historical-no-op hook is eligible. All other hooks
+    # retain legacy ordering and per-row visibility.
+    if getattr(hook,"__module__",None)!="app.notification_bridge":return False
+    from app import notification_bridge
+    from pathlib import Path
+    return (hook is notification_bridge.capture_restock and
+            hashlib.sha256(Path(notification_bridge.__file__).read_bytes()).hexdigest()==
+            "2f9d094699273480c3f0bc9f02ee99035045acf9c24af93b6e9e205c839f9fbd")
+
 def apply_stock(c,s,epoch,items,sequence,issued_at,*,clock=None,historical=False,restock_capture=None):
     check_epoch(s,epoch);require(type(items) is list and 1<=len(items)<=500,'invalid_batch');seen=set();t=now() if clock is None else clock
     integer(sequence,1,2**63-1);integer(issued_at,0,2**63-1)
@@ -120,6 +164,24 @@ def apply_stock(c,s,epoch,items,sequence,issued_at,*,clock=None,historical=False
         require(digest==s['stock_digest'],'snapshot_conflict');return {'ok':True,'replayed':True}
     require(sequence==s['stock_seq']+1,'snapshot_gap')
     require(-5<=t-issued_at and (historical or t-issued_at<=30),'stale_snapshot')
+    if historical and _batch_hook_safe(restock_capture):
+        checked=[]
+        for v in items:
+            require(type(v) is dict and set(v) in ({'ean','version','quantity'},{'ean','version','quantity','withdrawn'}),'invalid_stock')
+            require(type(v.get('withdrawn',False)) is bool,'invalid_withdrawal')
+            k=ean(v['ean']);require(k not in seen,'duplicate_ean');seen.add(k)
+            n=integer(v['version'],1,2**63-1);q=integer(v['quantity'],0,2**31-1)
+            checked.append((k,n,q,v.get('withdrawn',False)))
+        previous={r['ean']:r for r in c.execute(select(stock).where(stock.c.ean.in_(seen))).mappings()}
+        verified=[]
+        for k,n,q,withdrawn in checked:
+            old=previous.get(k)
+            require(not old or n!=old['version'] or q==old['quantity'],'version_conflict')
+            if withdrawn:require(old is not None and n==old['version'] and q==old['quantity'],'withdrawal_conflict')
+            verified.append((k,n,q,old,withdrawn))
+        _historical_batch(c,verified,t,issued_at,epoch=epoch,sequence=sequence,restock_capture=restock_capture)
+        c.execute(update(control).where(control.c.id==1).values(stock_seq=sequence,stock_digest=digest))
+        return {'ok':True}
     checked=[]
     for v in items:
         require(type(v) is dict and set(v) in ({'ean','version','quantity'},{'ean','version','quantity','withdrawn'}),'invalid_stock')
