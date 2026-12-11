@@ -4,9 +4,13 @@
   const permittedImage = src => typeof src==='string' && (/^\/assets\/editorial-images\/[a-zA-Z0-9._-]+\.(?:webp|png|jpg|jpeg)$/.test(src) || /^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(src) || /^\/api\/v1\/editorial\/images\/vk_-?\d+_\d+\.(?:jpg|png|webp)$/.test(src));
   const date = value => {const d=new Date(value);return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'Europe/Moscow'}).format(d);};
   function cards(list,container,type){
+    const more=document.querySelector(type==='news'?'#news-more':'#article-more');
+    const entries=Array.isArray(list)?list.filter(x=>x&&typeof x.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x.id)&&typeof x.title==='string'):[];
+    let visible=9;
+    function render(){
     container.replaceChildren();
-    if(!Array.isArray(list)||!list.length){container.append(make('p','editorial-empty','Публикации скоро появятся.'));return;}
-    for(const entry of list.slice(0,9)){
+    if(!entries.length){container.append(make('p','editorial-empty','Публикации скоро появятся.'));more.hidden=true;return;}
+    for(const entry of entries.slice(0,visible)){
       if(!entry||typeof entry.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(entry.id)||typeof entry.title!=='string')continue;
       const card=make('article','editorial-card'),link=make('a','editorial-card-link');
       link.href='/publication.html?type='+type+'&id='+encodeURIComponent(entry.id);
@@ -18,7 +22,9 @@
       if(entry.excerpt)copy.append(make('span','editorial-excerpt',entry.excerpt));
       copy.append(make('span','editorial-read','Читать →'));link.append(copy);card.append(link);container.append(card);
     }
-    if(!container.children.length)container.append(make('p','editorial-empty','Публикации скоро появятся.'));
+    more.hidden=visible>=entries.length;
+    }
+    more.addEventListener('click',()=>{visible+=9;render();});render();
   }
   fetch('/api/v1/editorial',{cache:'no-store',credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('feed');return r.json();}).then(data=>{
     cards(data.news,document.querySelector('#news-items'),'news');cards(data.articles,document.querySelector('#article-items'),'articles');
