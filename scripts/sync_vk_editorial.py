@@ -20,6 +20,7 @@ API = 'https://api.vk.com/method/wall.get'
 VK_VERSION = '5.199'
 SOURCES = {'news': 'soyuz_music_shop', 'articles': 'boltendal'}
 MAX_PAGES = 10
+MAX_RESPONSE = 20_000_000
 MAX_IMAGE = 10_000_000
 MAX_PHOTOS = 100
 
@@ -32,8 +33,8 @@ def wall_page(domain, offset, token):
                          'filter': 'all', 'v': VK_VERSION, 'access_token': token}).encode()
     req = Request(API, data=payload, headers={'User-Agent':'SOYUZ Store editorial sync/1.0'})
     with build_opener(NoRedirect()).open(req, timeout=15) as result:
-        raw = result.read(2_000_001)
-    if len(raw) > 2_000_000: raise ValueError('VK response too large')
+        raw = result.read(MAX_RESPONSE+1)
+    if len(raw) > MAX_RESPONSE: raise ValueError('VK response too large')
     data = json.loads(raw)
     if 'error' in data:
         raise ValueError('VK API error code '+str(data['error'].get('error_code','unknown')))
