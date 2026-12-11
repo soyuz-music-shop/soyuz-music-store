@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -172,7 +173,8 @@ def synchronize(token, destination=DEFAULT, initial_limit=100):
             if overlap or not known and len(new)>=initial_limit or len(posts)<100:break
         else:
             if known:raise ValueError('VK history gap: no known post within '+str(MAX_PAGES*100)+' recent records')
-        additions=[entry(post,kind,destination.parent/'editorial-images') for post in new]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            additions=list(pool.map(lambda post: entry(post,kind,destination.parent/'editorial-images'),new))
         upcoming[kind]=additions+current[kind]
         counts[kind]=len(additions)
     current.update(upcoming)
