@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 DEFAULT = Path('/app/own-media/editorial/feed.json')
 ALLOWED_SHOPS = {'www.ozon.ru','ozon.ru','www.wildberries.ru','wildberries.ru','market.yandex.ru','www.avito.ru','avito.ru'}
-LOCAL_IMAGE = re.compile(r'^/assets/editorial-images/[a-zA-Z0-9._-]+\.(?:webp|png|jpg|jpeg)$|^/api/v1/catalog/content-media/[a-f0-9]{64}$|^/api/v1/editorial/images/vk_-?\d+_\d+\.(?:jpg|png|webp)$')
+LOCAL_IMAGE = re.compile(r'^/assets/editorial-images/[a-zA-Z0-9._-]+\.(?:webp|png|jpg|jpeg)$|^/api/v1/catalog/content-media/[a-f0-9]{64}$|^/api/v1/editorial/images/vk_-?\d+_\d+(?:_\d+)?\.(?:jpg|png|webp)$')
 IDENTIFIER = re.compile(r'^[a-zA-Z0-9_-]{1,100}$')
 
 def https_url(value, hosts):
@@ -40,7 +40,8 @@ def validate(value):
             raise ValueError('Too many entries')
         seen = set()
         for item in entries:
-            if not isinstance(item, dict) or set(item) != {'id','title','excerpt','body','published_at','source_url','image','external_only'}:
+            required={'id','title','excerpt','body','published_at','source_url','image','external_only'}
+            if not isinstance(item, dict) or not required.issubset(item) or set(item)-required not in (set(),{'images'}):
                 raise ValueError('Invalid publication')
             if not isinstance(item['id'], str) or not IDENTIFIER.fullmatch(item['id']) or item['id'] in seen:
                 raise ValueError('Duplicate or invalid publication ID')
@@ -56,6 +57,10 @@ def validate(value):
             if type(item['external_only']) is not bool: raise ValueError('Invalid article mode')
             if item['image'] is not None and (not isinstance(item['image'],str) or not LOCAL_IMAGE.fullmatch(item['image'])):
                 raise ValueError('Invalid publication image')
+            if 'images' in item:
+                images=item['images']
+                if not isinstance(images,list) or not 1<=len(images)<=100 or any(not isinstance(path,str) or not LOCAL_IMAGE.fullmatch(path) for path in images) or len(set(images))!=len(images) or item['image']!=images[0]:
+                    raise ValueError('Invalid publication gallery')
         entries.sort(key=lambda item: item['published_at'], reverse=True)
     markets = value['marketplaces']
     if not isinstance(markets,list) or len(markets) > 4:

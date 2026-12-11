@@ -11,7 +11,8 @@
 .editorial-card{min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--paper);overflow:hidden;box-shadow:var(--shadow)}
 .editorial-card-link{display:block;height:100%;text-decoration:none}
 .editorial-card-link:hover,.editorial-card-link:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-.editorial-card-image{display:block;width:100%;height:clamp(170px,19vw,250px);object-fit:cover;background:var(--surface-soft)}
+.editorial-card-image{display:block;width:100%;height:clamp(170px,19vw,250px);object-fit:contain;background:var(--surface-soft)}
+.editorial-photo-count{color:var(--muted);font-size:12px;font-weight:700}
 .editorial-card-copy{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:20px;min-height:170px}
 .editorial-date{font-size:12px;color:var(--muted);font-weight:700}
 .editorial-card-title{font-size:clamp(17px,1.5vw,23px);line-height:1.3;overflow-wrap:anywhere}
@@ -30,7 +31,10 @@
 .publication-shell{max-width:880px;min-height:65vh;margin:auto;padding:40px 24px 80px}
 .publication-back{display:inline-block;margin-bottom:30px;text-decoration:none;color:var(--gold);font-weight:700}
 .publication-shell h1{font-size:clamp(32px,5vw,60px);line-height:1.1;margin-bottom:16px;overflow-wrap:anywhere}
-.publication-image{display:block;width:100%;max-height:550px;object-fit:contain;margin:28px 0;border-radius:12px;background:var(--surface-soft)}
+.publication-gallery{display:grid;gap:20px;margin:28px 0}
+.publication-gallery figure{margin:0}
+.publication-image{display:block;width:100%;height:auto;object-fit:contain;border-radius:12px;background:var(--surface-soft)}
+.publication-gallery figcaption{margin-top:7px;color:var(--muted);font-size:12px;text-align:right}
 .publication-body{font-size:clamp(16px,1.4vw,19px);line-height:1.7;white-space:pre-line;overflow-wrap:anywhere}
 .publication-body p{margin:0 0 1.25em}
 .publication-source{display:inline-block;margin-top:24px;color:var(--gold);font-weight:700}

@@ -24,6 +24,7 @@ VK_VERSION = '5.199'
 SOURCES = {'news': 'soyuz_music_shop', 'articles': 'boltendal'}
 MAX_PAGES = 10
 MAX_IMAGE = 5_000_000
+MAX_PHOTOS = 100
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -67,7 +68,7 @@ def article_attachment(post):
             return data
     return None
 
-def photo_url(post):
+def photo_urls(post):
     def candidate(photo):
         if not isinstance(photo,dict):return None
         sizes=photo.get('sizes') or []
@@ -75,32 +76,31 @@ def photo_url(post):
             ranked=sorted((s for s in sizes if isinstance(s,dict) and isinstance(s.get('url'),str)),key=lambda s: (s.get('width') or 0)*(s.get('height') or 0),reverse=True)
             if ranked:return ranked[0]['url']
         return photo.get('url') if isinstance(photo.get('url'),str) else None
-    for source in [post]+[p for p in (post.get('copy_history') or [])[:1] if isinstance(p,dict)]:
+    urls=[]
+    for source in [post]+[p for p in (post.get('copy_history') or []) if isinstance(p,dict)]:
         for att in source.get('attachments',[]) or []:
             if not isinstance(att,dict):continue
             data=att.get(att.get('type')) if att.get('type') in ('photo','link','article') else None
             if not isinstance(data,dict):continue
             photo=data if att.get('type')=='photo' else data.get('photo')
             found=candidate(photo)
-            if found:return found
-    return None
+            if found:urls.append(found)
+    if len(urls)>MAX_PHOTOS:raise ValueError('Too many VK post images')
+    return urls
 
-def image_for_post(post, image_dir):
-    url=photo_url(post)
-    if not url:return None
+def download_image(url, image_dir, key, index):
     parsed=urlsplit(url)
     host=parsed.hostname or ''
     if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net') or host.endswith('.vk-cdn.net')) or parsed.username or parsed.password:
-        return None
-    key=post_key(post)
+        raise ValueError('Unapproved VK image host')
     image_dir.mkdir(parents=True,exist_ok=True)
     try:
         with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'SOYUZ Store editorial sync/1.0'}),timeout=15) as result:
             image=result.read(MAX_IMAGE+1)
-        if len(image)>MAX_IMAGE: return None
+        if len(image)>MAX_IMAGE: raise ValueError('VK image too large')
         extension = 'jpg' if image.startswith(b'\xff\xd8\xff') else 'png' if image.startswith(b'\x89PNG\r\n\x1a\n') else 'webp' if image[:4]==b'RIFF' and image[8:12]==b'WEBP' else None
-        if not extension:return None
-        filename=key+'.'+extension
+        if not extension: raise ValueError('Unknown VK image format')
+        filename=f'{key}_{index}.{extension}'
         fd,tmp=tempfile.mkstemp(prefix='.image-',dir=image_dir)
         try:
             with os.fdopen(fd,'wb') as out:
@@ -109,8 +109,13 @@ def image_for_post(post, image_dir):
         finally:
             if os.path.exists(tmp):os.unlink(tmp)
         return '/api/v1/editorial/images/'+filename
-    except (OSError,ValueError):
-        return None
+    except OSError as exc:
+        raise ValueError('VK image download failed') from exc
+
+def images_for_post(post, image_dir):
+    urls=photo_urls(post)
+    if not urls:raise ValueError('VK post has no image: '+post_key(post))
+    return [download_image(url,image_dir,post_key(post),index) for index,url in enumerate(urls)]
 
 def entry(post,kind,image_dir):
     key=post_key(post)
@@ -126,10 +131,9 @@ def entry(post,kind,image_dir):
     excerpt=text[:500] if text else 'Фото и материалы публикации во ВКонтакте.'
     body=text if text else excerpt
     source_url=article['url'] if article else f'https://vk.com/wall{post["owner_id"]}_{post["id"]}'
-    image=image_for_post(post,image_dir)
-    if not image: raise ValueError('VK image unavailable for '+key)
+    images=images_for_post(post,image_dir)
     return {'id':key,'title':title,'excerpt':excerpt,'body':body,'published_at':published.isoformat(),
-            'source_url':source_url,'image':image,'external_only':bool(article)}
+            'source_url':source_url,'image':images[0],'images':images,'external_only':bool(article)}
 
 def synchronize(token, destination=DEFAULT, initial_limit=100):
     if not token:raise ValueError('VK_EDITORIAL_TOKEN is missing')

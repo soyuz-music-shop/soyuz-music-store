@@ -23,7 +23,7 @@ def public_feed():
         raise HTTPException(503, 'Editorial feed unavailable') from None
 
 def public_image(name):
-    if not re.fullmatch(r'vk_-?\d+_\d+\.(?:jpg|png|webp)', name):
+    if not re.fullmatch(r'vk_-?\d+_\d+(?:_\d+)?\.(?:jpg|png|webp)', name):
         raise HTTPException(404, 'Image not found')
     path = IMAGES / name
     if not path.is_file() or path.stat().st_size > 5_000_000:

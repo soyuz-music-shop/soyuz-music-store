@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const make = (tag, cls, value) => {const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;};
-  const permittedImage = src => typeof src==='string' && (/^\/assets\/editorial-images\/[a-zA-Z0-9._-]+\.(?:webp|png|jpg|jpeg)$/.test(src) || /^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(src) || /^\/api\/v1\/editorial\/images\/vk_-?\d+_\d+\.(?:jpg|png|webp)$/.test(src));
+  const permittedImage = src => typeof src==='string' && (/^\/assets\/editorial-images\/[a-zA-Z0-9._-]+\.(?:webp|png|jpg|jpeg)$/.test(src) || /^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(src) || /^\/api\/v1\/editorial\/images\/vk_-?\d+_\d+(?:_\d+)?\.(?:jpg|png|webp)$/.test(src));
   const date = value => {const d=new Date(value);return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'Europe/Moscow'}).format(d);};
   function cards(list,container,type){
     const more=document.querySelector(type==='news'?'#news-more':'#article-more');
@@ -18,6 +18,7 @@
       const copy=make('span','editorial-card-copy');
       const published=date(entry.published_at);if(published)copy.append(make('time','editorial-date',published));
       copy.append(make('strong','editorial-card-title',entry.title));
+      if(Array.isArray(entry.images)&&entry.images.length>1)copy.append(make('span','editorial-photo-count',entry.images.length+' фото'));
       if(entry.excerpt)copy.append(make('span','editorial-excerpt',entry.excerpt));
       copy.append(make('span','editorial-read','Читать →'));link.append(copy);card.append(link);container.append(card);
     }
