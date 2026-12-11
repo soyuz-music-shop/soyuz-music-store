@@ -47,7 +47,7 @@
   }
   fetch('editorial-data.json',{cache:'no-store'}).then(response => { if (!response.ok) throw Error('Editorial feed unavailable'); return response.json(); }).then(data => {
     if (data.version !== 1 || !Array.isArray(data.news) || !Array.isArray(data.articles)) throw Error('Invalid editorial feed');
-    if (page === 'home') list(document.querySelector('#editorial-home-news'),data.news,'news',3);
+    if (page === 'home') list(document.querySelector('#editorial-home-news'),data.news,'news',5);
     else if (page === 'publication') publication(data);
     else list(document.querySelector('#editorial-list'),data[page] || [],page,12);
   }).catch(() => { const container = document.querySelector('#editorial-home-news,#editorial-list,#editorial-publication'); if (container) empty(container,'Не удалось загрузить публикации. Попробуйте обновить страницу.'); });
