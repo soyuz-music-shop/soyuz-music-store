@@ -6,6 +6,43 @@
   const formatDate = value => { const date = new Date(value); return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(date); };
   const el = (tag, className, value) => { const node = document.createElement(tag); if (className) node.className = className; if (value) node.textContent = value; return node; };
   const imagesOf = item => Array.isArray(item.images) && item.images.length ? item.images.filter(safeImage) : (safeImage(item.image) ? [item.image] : []);
+  const linkName = url => {
+    const host = url.hostname.replace(/^www\./,'').toLowerCase();
+    if (host === 't.me' || host === 'telegram.me') return 'Telegram';
+    if (host === 'max.ru') return 'MAX';
+    if (host === 'ozon.ru') return 'Ozon';
+    if (host === 'wildberries.ru') return 'Wildberries';
+    if (host === 'market.yandex.ru') return 'Яндекс Маркет';
+    if (host === 'avito.ru' || host === 'm.avito.ru') return 'Авито';
+    if (host === 'vk.com' || host === 'vk.ru') return 'ВКонтакте';
+    return host;
+  };
+  function appendLinkedText(container, value, clickable) {
+    const text = typeof value === 'string' ? value : '';
+    const matches = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+    let cursor = 0, match;
+    while ((match = matches.exec(text))) {
+      const segment = text.slice(cursor,match.index);
+      const labelMatch = segment.match(/(^|\s)([\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}):[ \t]*$/u);
+      const before = labelMatch ? segment.slice(0,labelMatch.index + labelMatch[1].length) : segment;
+      const raw = match[0].replace(/[.,;!?)]*$/,'');
+      const suffix = match[0].slice(raw.length);
+      let url;
+      try { url = new URL(raw.startsWith('www.') ? `https://${raw}` : raw); } catch { url = null; }
+      if (!url || !['https:','http:'].includes(url.protocol) || url.username || url.password) {
+        container.append(document.createTextNode(segment + match[0]));
+      } else {
+        container.append(document.createTextNode(before));
+        const label = labelMatch ? labelMatch[2].trim() : linkName(url);
+        if (clickable) {
+          const link = el('a','editorial-text-link',label); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; container.append(link);
+        } else container.append(document.createTextNode(label));
+        if (suffix) container.append(document.createTextNode(suffix));
+      }
+      cursor = matches.lastIndex;
+    }
+    if (cursor < text.length) container.append(document.createTextNode(text.slice(cursor)));
+  }
   function card(item, kind) {
     const url = new URL('publication.html', location.href);
     url.searchParams.set('type', kind); url.searchParams.set('id', item.id);
@@ -14,7 +51,8 @@
     if (images.length) { const frame = el('div','editorial-card-image'); const img = el('img'); img.src = images[0]; img.alt = item.title || 'Фото публикации'; img.loading = 'lazy'; frame.append(img); link.append(frame); }
     const body = el('div','editorial-card-body');
     const time = el('time','',formatDate(item.published_at)); time.dateTime = item.published_at; body.append(time);
-    body.append(el('h3','',item.title || 'Публикация'),el('p','',item.excerpt || ''));
+    const excerpt = el('p'); appendLinkedText(excerpt,item.excerpt || '',false);
+    body.append(el('h3','',item.title || 'Публикация'),excerpt);
     if (images.length > 1) body.append(el('span','editorial-count',`Фото: ${images.length}`));
     link.append(body); return link;
   }
@@ -41,7 +79,7 @@
       images.forEach((source,index) => { const figure = el('figure'); const img = el('img'); img.src = source; img.alt = `${item.title} — фото ${index + 1} из ${images.length}`; img.loading = index ? 'lazy' : 'eager'; figure.append(img,el('figcaption','',`Фото ${index + 1} из ${images.length}`)); gallery.append(figure); });
       container.append(gallery);
     }
-    if (item.body) container.append(el('div','editorial-body',item.body));
+    if (item.body) { const body = el('div','editorial-body'); appendLinkedText(body,item.body,true); container.append(body); }
     const source = safeSource(item.source_url);
     if (source && item.external_only) { const link = el('a','editorial-source','Читать статью полностью во ВКонтакте ↗'); link.href = source; link.target = '_blank'; link.rel = 'noopener noreferrer'; container.append(link); }
   }

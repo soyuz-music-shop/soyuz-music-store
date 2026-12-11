@@ -25,6 +25,7 @@
 .editorial-publication{max-width:1000px}
 .editorial-publication h1{margin:18px 0;overflow-wrap:anywhere}
 .editorial-publication .editorial-body{white-space:pre-line;line-height:1.8;font-size:16px;overflow-wrap:anywhere;margin:28px 0}
+.editorial-text-link{color:var(--gold);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 .editorial-gallery{display:grid;gap:22px;margin:32px 0}
 .editorial-gallery figure{margin:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--surface-soft)}
 .editorial-gallery img{display:block;width:100%;height:auto;object-fit:contain}
