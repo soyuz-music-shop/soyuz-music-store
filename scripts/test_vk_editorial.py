@@ -37,6 +37,15 @@ class EditorialSyncTests(unittest.TestCase):
         self.assertEqual(item['images'], [])
         self.assertIsNone(item['image'])
 
+    def test_unavailable_large_photo_uses_smaller_size(self):
+        def download(url, image_dir, key, index):
+            if url.endswith('large.jpg'):
+                raise ValueError('VK image download failed: HTTP 403')
+            return f'editorial-images/{key}_{index}.jpg'
+        with patch.object(sync, 'download_image', side_effect=download):
+            images = sync.images_for_post(post(-10, 5, 1), Path('/unused'))
+        self.assertEqual(images, ['editorial-images/vk_-10_5_0.jpg'])
+
     def test_initial_import_and_failure_do_not_replace_published_feed(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / 'editorial-data.json'
@@ -55,12 +64,12 @@ class EditorialSyncTests(unittest.TestCase):
             self.assertEqual(data['news'][0]['image'], data['news'][0]['images'][0])
             before = destination.read_bytes()
             def fail_second(url, image_dir, key, index):
-                if index == 1: raise ValueError('image unavailable')
+                if index == 1: raise RuntimeError('disk failure')
                 return download(url, image_dir, key, index)
             def newer(domain, offset, token):
                 return [post(-10 if domain == 'soyuz_music_shop' else -20, 2, 3), post(-10 if domain == 'soyuz_music_shop' else -20, 1, 3)]
             with patch.object(sync, 'wall_page', side_effect=newer), patch.object(sync, 'download_image', side_effect=fail_second):
-                with self.assertRaisesRegex(ValueError, 'image unavailable'):
+                with self.assertRaisesRegex(RuntimeError, 'disk failure'):
                     sync.synchronize('fixture-token', destination)
             self.assertEqual(destination.read_bytes(), before)
 

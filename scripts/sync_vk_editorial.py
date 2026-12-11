@@ -66,15 +66,15 @@ def article_attachment(post):
             return data
     return None
 
-def photo_urls(post):
-    def candidate(photo):
-        if not isinstance(photo,dict):return None
+def photo_candidates(post):
+    def candidates(photo):
+        if not isinstance(photo,dict):return []
         sizes=photo.get('sizes') or []
         if isinstance(sizes,list):
             ranked=sorted((s for s in sizes if isinstance(s,dict) and isinstance(s.get('url'),str)),key=lambda s: (s.get('width') or 0)*(s.get('height') or 0),reverse=True)
-            if ranked:return ranked[0]['url']
-        return photo.get('url') if isinstance(photo.get('url'),str) else None
-    urls=[]
+            if ranked:return list(dict.fromkeys(s['url'] for s in ranked))
+        return [photo['url']] if isinstance(photo.get('url'),str) else []
+    groups=[]
     for source in [post]+[p for p in (post.get('copy_history') or []) if isinstance(p,dict)]:
         for att in source.get('attachments',[]) or []:
             if not isinstance(att,dict):continue
@@ -82,15 +82,18 @@ def photo_urls(post):
             if att.get('type')=='video' and isinstance(att.get('video'),dict):
                 previews=att['video'].get('image') or []
                 if isinstance(previews,list):
-                    found=candidate({'sizes':previews})
-                    if found:urls.append(found)
+                    found=candidates({'sizes':previews})
+                    if found:groups.append(found)
                 continue
             if not isinstance(data,dict):continue
             photo=data if att.get('type')=='photo' else data.get('photo')
-            found=candidate(photo)
-            if found:urls.append(found)
-    if len(urls)>MAX_PHOTOS:raise ValueError('Too many VK post images')
-    return urls
+            found=candidates(photo)
+            if found:groups.append(found)
+    if len(groups)>MAX_PHOTOS:raise ValueError('Too many VK post images')
+    return groups
+
+def photo_urls(post):
+    return [group[0] for group in photo_candidates(post)]
 
 def download_image(url, image_dir, key, index):
     parsed=urlsplit(url)
@@ -114,11 +117,21 @@ def download_image(url, image_dir, key, index):
             if os.path.exists(tmp):os.unlink(tmp)
         return 'editorial-images/'+filename
     except OSError as exc:
-        raise ValueError('VK image download failed') from exc
+        code=getattr(exc,'code',None)
+        raise ValueError('VK image download failed'+(': HTTP '+str(code) if code else '')) from exc
 
 def images_for_post(post, image_dir):
-    urls=photo_urls(post)
-    return [download_image(url,image_dir,post_key(post),index) for index,url in enumerate(urls)]
+    images=[]
+    for index,urls in enumerate(photo_candidates(post)):
+        for url in urls:
+            try:
+                images.append(download_image(url,image_dir,post_key(post),index))
+                break
+            except ValueError as exc:
+                last_error=exc
+        else:
+            print('VK_IMAGE_UNAVAILABLE',post_key(post),index,str(last_error),file=sys.stderr)
+    return images
 
 def entry(post,kind,image_dir):
     key=post_key(post)
