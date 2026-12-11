@@ -19,7 +19,7 @@
   </script>
   <link rel="preload" as="image" type="image/webp" href="hero-new-shelf.webp?v=43" media="(min-width: 901px)" fetchpriority="high">
   <link rel="stylesheet" href="styles.css?v=49">
-  <link rel="stylesheet" href="editorial.css?v=8">
+  <link rel="stylesheet" href="editorial.css?v=9">
   <script src="auth-config.js?v=31"></script>
   <script src="auth.js?v=47" defer></script>
   <script src="external-browser.js?v=31" defer></script>
@@ -95,6 +95,16 @@
       <div class="editorial-heading"><div><h2 id="news-title">Новости</h2></div><a href="news.html">Все новости ↗</a></div>
       <div class="editorial-grid" id="editorial-home-news" aria-live="polite"></div>
     </section>
+
+  <section class="marketplace-panel" aria-label="Наши маркетплейсы">
+    <div class="marketplace-panel-heading"><h2>Мы на маркетплейсах</h2><p>Выбирайте площадку, где удобнее заказать.</p></div>
+    <nav class="marketplace-panel-links" aria-label="Магазины SOYUZ MUSIC">
+      <a href="https://www.ozon.ru/seller/soyuz-myuzik/" target="_blank" rel="noopener noreferrer">Ozon <span aria-hidden="true">↗</span></a>
+      <a href="https://www.wildberries.ru/seller/215699" target="_blank" rel="noopener noreferrer">Wildberries <span aria-hidden="true">↗</span></a>
+      <a href="https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&amp;rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&amp;searchContext=sins_ctx" target="_blank" rel="noopener noreferrer">Яндекс Маркет <span aria-hidden="true">↗</span></a>
+      <a href="https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&amp;shopId=4715432&amp;page_from=from_item_card&amp;iid=8098571438&amp;sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505" target="_blank" rel="noopener noreferrer">Авито <span aria-hidden="true">↗</span></a>
+    </nav>
+  </section>
 
     <section class="category-strip" id="categories" aria-label="Категории">
       <button class="category-card vinyl-card" data-category-jump="vinyl" aria-label="Открыть винил"><picture><source srcset="category-reference.webp?v=43" type="image/webp"><img src="category-reference.png" alt="" width="1774" height="887" loading="lazy" decoding="async"></picture></button>
@@ -192,7 +202,6 @@
   <footer>
     <img class="site-logo" src="logo-theme.png?v=12" alt="" width="72" height="72">
     <p>© <span id="year"></span> Союз Мьюзик.</p>
-    <nav class="marketplace-links" aria-label="Наши маркетплейсы"><span>Мы на маркетплейсах:</span><a href="https://www.ozon.ru/seller/soyuz-myuzik/" target="_blank" rel="noopener noreferrer">Ozon</a><a href="https://www.wildberries.ru/seller/215699" target="_blank" rel="noopener noreferrer">Wildberries</a><a href="https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&amp;rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&amp;searchContext=sins_ctx" target="_blank" rel="noopener noreferrer">Яндекс Маркет</a><a href="https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&amp;shopId=4715432&amp;page_from=from_item_card&amp;iid=8098571438&amp;sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505" target="_blank" rel="noopener noreferrer">Авито</a></nav>
   </footer>
 
   <dialog class="auth-dialog" id="auth-dialog">
