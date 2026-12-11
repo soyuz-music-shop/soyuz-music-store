@@ -23,7 +23,7 @@
     let cursor = 0, match;
     while ((match = matches.exec(text))) {
       const segment = text.slice(cursor,match.index);
-      const labelMatch = segment.match(/(^|\s)([\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}):[ \t]*$/u);
+      const labelMatch = segment.match(/(^|\s)([\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}):[ \t]*(?:\r?\n[ \t]*)?$/u);
       const before = labelMatch ? segment.slice(0,labelMatch.index + labelMatch[1].length) : segment;
       const raw = match[0].replace(/[.,;!?)]*$/,'');
       const suffix = match[0].slice(raw.length);
