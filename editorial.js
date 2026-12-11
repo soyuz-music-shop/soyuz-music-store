@@ -81,6 +81,15 @@
     const back = el('a','editorial-back','← К списку публикаций'); back.href = kind === 'news' ? 'news.html' : 'articles.html';
     const time = el('time','',formatDate(item.published_at)); time.dateTime = item.published_at;
     container.append(back,time,el('h1','',item.title));
+    if (kind === 'articles') {
+      const publisher = el('p', 'editorial-publisher', 'Статью публикует официальное сообщество ');
+      const community = el('a', 'editorial-text-link', '«Куртка Болтендаля»');
+      community.href = 'https://vk.ru/boltendal';
+      community.target = '_blank';
+      community.rel = 'noopener noreferrer';
+      publisher.append(community, ' во ВКонтакте.');
+      container.append(publisher);
+    }
     const images = imagesOf(item);
     if (images.length) {
       const gallery = el('div','editorial-gallery');
