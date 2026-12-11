@@ -95,7 +95,7 @@ def photo_urls(post):
 def download_image(url, image_dir, key, index):
     parsed=urlsplit(url)
     host=parsed.hostname or ''
-    if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net') or host.endswith('.vk-cdn.net')) or parsed.username or parsed.password:
+    if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net') or host.endswith('.vk-cdn.net') or host=='iv.okcdn.ru') or parsed.username or parsed.password:
         raise ValueError('Unapproved VK image host: '+host)
     image_dir.mkdir(parents=True,exist_ok=True)
     try:
