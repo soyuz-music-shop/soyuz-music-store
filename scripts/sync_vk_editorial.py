@@ -96,7 +96,7 @@ def download_image(url, image_dir, key, index):
     parsed=urlsplit(url)
     host=parsed.hostname or ''
     if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net') or host.endswith('.vk-cdn.net')) or parsed.username or parsed.password:
-        raise ValueError('Unapproved VK image host')
+        raise ValueError('Unapproved VK image host: '+host)
     image_dir.mkdir(parents=True,exist_ok=True)
     try:
         with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'SOYUZ Store editorial sync/1.0'}),timeout=15) as result:
