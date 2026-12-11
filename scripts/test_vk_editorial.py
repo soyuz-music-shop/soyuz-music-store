@@ -25,6 +25,18 @@ class EditorialSyncTests(unittest.TestCase):
         urls = sync.photo_urls(post(-10, 5, 3))
         self.assertEqual(urls, [f'https://a.userapi.com/5-{i}-large.jpg' for i in range(3)])
 
+    def test_video_preview_and_post_without_media(self):
+        video_post = post(-10, 6, 0)
+        video_post['attachments'] = [{'type': 'video', 'video': {'image': [
+            {'url': 'https://a.userapi.com/preview-small.jpg', 'width': 120, 'height': 90},
+            {'url': 'https://a.userapi.com/preview-large.jpg', 'width': 1280, 'height': 720},
+        ]}}]
+        self.assertEqual(sync.photo_urls(video_post), ['https://a.userapi.com/preview-large.jpg'])
+        with tempfile.TemporaryDirectory() as directory:
+            item = sync.entry(post(-10, 7, 0), 'news', Path(directory))
+        self.assertEqual(item['images'], [])
+        self.assertIsNone(item['image'])
+
     def test_initial_import_and_failure_do_not_replace_published_feed(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / 'editorial-data.json'

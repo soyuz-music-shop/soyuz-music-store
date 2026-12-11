@@ -79,6 +79,12 @@ def photo_urls(post):
         for att in source.get('attachments',[]) or []:
             if not isinstance(att,dict):continue
             data=att.get(att.get('type')) if att.get('type') in ('photo','link','article') else None
+            if att.get('type')=='video' and isinstance(att.get('video'),dict):
+                previews=att['video'].get('image') or []
+                if isinstance(previews,list):
+                    found=candidate({'sizes':previews})
+                    if found:urls.append(found)
+                continue
             if not isinstance(data,dict):continue
             photo=data if att.get('type')=='photo' else data.get('photo')
             found=candidate(photo)
@@ -112,7 +118,6 @@ def download_image(url, image_dir, key, index):
 
 def images_for_post(post, image_dir):
     urls=photo_urls(post)
-    if not urls:raise ValueError('VK post has no image: '+post_key(post))
     return [download_image(url,image_dir,post_key(post),index) for index,url in enumerate(urls)]
 
 def entry(post,kind,image_dir):
@@ -131,7 +136,7 @@ def entry(post,kind,image_dir):
     source_url=article['url'] if article else f'https://vk.com/wall{post["owner_id"]}_{post["id"]}'
     images=images_for_post(post,image_dir)
     return {'id':key,'title':title,'excerpt':excerpt,'body':body,'published_at':published.isoformat(),
-            'source_url':source_url,'image':images[0],'images':images,'external_only':bool(article)}
+            'source_url':source_url,'image':images[0] if images else None,'images':images,'external_only':bool(article)}
 
 def synchronize(token, destination=DEFAULT, initial_limit=100):
     if not token:raise ValueError('VK_EDITORIAL_TOKEN is missing')
