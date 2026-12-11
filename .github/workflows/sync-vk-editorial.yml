@@ -8,6 +8,7 @@ on:
       - ".github/workflows/sync-vk-editorial.yml"
   schedule:
     - cron: "23 * * * *"
+    - cron: "59 * * * *"
 
 permissions:
   contents: write
