@@ -7,8 +7,8 @@
 .editorial-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
 .editorial-card{display:flex;min-width:0;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:20px;background:var(--surface-soft);text-decoration:none;transition:transform .2s ease}
 .editorial-card:hover{transform:translateY(-3px)}
-.editorial-card-image{aspect-ratio:4/3;display:grid;place-items:center;overflow:hidden;background:var(--paper)}
-.editorial-card-image img{width:100%;height:100%;object-fit:contain;display:block}
+.editorial-card-image{position:relative;aspect-ratio:4/3;overflow:hidden;background:var(--paper)}
+.editorial-card-image img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
 .editorial-card-body{display:grid;gap:10px;padding:20px}
 .editorial-card time,.editorial-count,.editorial-publication time{color:var(--muted);font-size:13px}
 .editorial-card h3{margin:0;font-size:20px;line-height:1.35;overflow-wrap:anywhere}
