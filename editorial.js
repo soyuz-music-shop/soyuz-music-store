@@ -84,7 +84,23 @@
     const images = imagesOf(item);
     if (images.length) {
       const gallery = el('div','editorial-gallery');
-      images.forEach((source,index) => { const figure = el('figure'); const img = el('img'); img.src = source; img.alt = `${item.title} — фото ${index + 1} из ${images.length}`; img.loading = index ? 'lazy' : 'eager'; figure.append(img,el('figcaption','',`Фото ${index + 1} из ${images.length}`)); gallery.append(figure); });
+      let zoom, zoomImage;
+      if (kind === 'news') {
+        zoom = el('dialog','editorial-zoom');
+        const close = el('button','editorial-zoom-close','Закрыть ×'); close.type = 'button'; close.addEventListener('click',() => zoom.close());
+        zoomImage = el('img');
+        zoom.append(close,zoomImage);
+        zoom.addEventListener('click',event => { if (event.target === zoom) zoom.close(); });
+        document.body.append(zoom);
+      }
+      images.forEach((source,index) => {
+        const figure = el('figure'); const img = el('img'); img.src = source; img.alt = `${item.title} — фото ${index + 1} из ${images.length}`; img.loading = index ? 'lazy' : 'eager';
+        if (zoom) {
+          const trigger = el('button','editorial-zoom-trigger'); trigger.type = 'button'; trigger.setAttribute('aria-label',`Увеличить фото ${index + 1}`);
+          trigger.append(img); trigger.addEventListener('click',() => { zoomImage.src = source; zoomImage.alt = img.alt; zoom.showModal(); }); figure.append(trigger);
+        } else figure.append(img);
+        figure.append(el('figcaption','',`Фото ${index + 1} из ${images.length}`)); gallery.append(figure);
+      });
       container.append(gallery);
     }
     if (item.body) { const body = el('div','editorial-body'); appendLinkedText(body,item.body,true); container.append(body); }
