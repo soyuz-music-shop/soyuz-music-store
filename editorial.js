@@ -17,13 +17,21 @@
     if (host === 'vk.com' || host === 'vk.ru') return 'ВКонтакте';
     return host;
   };
+  const marketplaceName = value => {
+    const name = value.toLowerCase();
+    if (name === 'wb' || name === 'wildberries') return 'Wildberries';
+    if (name === 'авито' || name === 'avito') return 'Avito';
+    if (name.startsWith('яндекс')) return 'Яндекс Маркет';
+    return 'Ozon';
+  };
   function appendLinkedText(container, value, clickable) {
     const text = typeof value === 'string' ? value : '';
     const matches = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
     let cursor = 0, match;
     while ((match = matches.exec(text))) {
       const segment = text.slice(cursor,match.index);
-      const labelMatch = segment.match(/(^|\s)([\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}):[ \t]*(?:\r?\n[ \t]*)?$/u);
+      const marketplaceMatch = segment.match(/(^|\s|[\p{Extended_Pictographic}\uFE0F])(?:(?:Купить|Заказать)[ \t]+на[ \t]+)?(Ozon|Озон|Wildberries|WB|Авито|Avito|Яндекс[ \t]+Маркет(?:е)?)[ \t]*[:\-–—→][ \t]*(?:\r?\n[ \t]*)?$/iu);
+      const labelMatch = marketplaceMatch || segment.match(/(^|\s|[\p{Extended_Pictographic}\uFE0F])([\p{L}\p{N}][\p{L}\p{N} ._-]{0,40}):[ \t]*(?:\r?\n[ \t]*)?$/u);
       const before = labelMatch ? segment.slice(0,labelMatch.index + labelMatch[1].length) : segment;
       const raw = match[0].replace(/[.,;!?)]*$/,'');
       const suffix = match[0].slice(raw.length);
@@ -33,7 +41,7 @@
         container.append(document.createTextNode(segment + match[0]));
       } else {
         container.append(document.createTextNode(before));
-        const label = labelMatch ? labelMatch[2].trim() : linkName(url);
+        const label = marketplaceMatch ? marketplaceName(marketplaceMatch[2]) : labelMatch ? labelMatch[2].trim() : linkName(url);
         if (clickable) {
           const link = el('a','editorial-text-link',label); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; container.append(link);
         } else container.append(document.createTextNode(label));
