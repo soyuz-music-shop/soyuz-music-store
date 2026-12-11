@@ -46,8 +46,8 @@
 .marketplace-panel-heading h2{margin:0;font-size:clamp(23px,2vw,32px);line-height:1.2}
 .marketplace-panel-heading p{margin:8px 0 0;color:var(--muted);font-size:14px;line-height:1.5}
 .marketplace-panel-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.marketplace-panel-links a{min-height:62px;padding:14px;display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);font-weight:800;text-decoration:none;white-space:nowrap}
-.marketplace-panel-links a span{color:var(--gold)}
+.marketplace-panel-links a{min-height:62px;padding:14px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);font-weight:800;text-decoration:none;white-space:nowrap}
+.marketplace-panel-links a span{display:none}
 .marketplace-panel-links a:hover,.marketplace-panel-links a:focus-visible{border-color:var(--gold);color:var(--gold)}
 .main-nav a{white-space:nowrap}
 @media(max-width:1250px){.marketplace-panel{grid-template-columns:1fr}}
