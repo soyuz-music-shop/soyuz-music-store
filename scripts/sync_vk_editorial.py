@@ -4,6 +4,7 @@ Run in Actions with VK_EDITORIAL_TOKEN as a repository secret. Never store it in
 The first run imports 100 recent posts from each group; later runs add new posts.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ MAX_PAGES = 10
 MAX_RESPONSE = 20_000_000
 MAX_IMAGE = 10_000_000
 MAX_PHOTOS = 100
+VK_AUDIO_PLACEHOLDER_SHA256 = '77a111bbee566d07f77467e6aaf3f3a49aedafe2c7115cf0d1f1aebf698d51e1'
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -106,6 +108,8 @@ def download_image(url, image_dir, key, index):
         with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'SOYUZ Store editorial sync/1.0'}),timeout=15) as result:
             image=result.read(MAX_IMAGE+1)
         if len(image)>MAX_IMAGE: raise ValueError('VK image too large')
+        if hashlib.sha256(image).hexdigest()==VK_AUDIO_PLACEHOLDER_SHA256:
+            raise ValueError('VK audio placeholder image')
         extension = 'jpg' if image.startswith(b'\xff\xd8\xff') else 'png' if image.startswith(b'\x89PNG\r\n\x1a\n') else 'webp' if image[:4]==b'RIFF' and image[8:12]==b'WEBP' else None
         if not extension: raise ValueError('Unknown VK image format')
         filename=f'{key}_{index}.{extension}'
