@@ -19,7 +19,7 @@
   </script>
   <link rel="preload" as="image" type="image/webp" href="hero-new-shelf.webp?v=43" media="(min-width: 901px)" fetchpriority="high">
   <link rel="stylesheet" href="styles.css?v=49">
-  <link rel="stylesheet" href="editorial.css?v=10">
+  <link rel="stylesheet" href="editorial.css?v=11">
   <script src="auth-config.js?v=31"></script>
   <script src="auth.js?v=47" defer></script>
   <script src="external-browser.js?v=31" defer></script>
@@ -27,7 +27,7 @@
   <script src="editorial.js?v=7" defer></script>
 </head>
 <body>
-  <header class="site-header" id="top">
+  <header class="site-header marketplace-site-header" id="top">
     <a class="brand" href="#top" aria-label="Союз Мьюзик — на главную">
       <img class="site-logo" src="logo-theme.png?v=12" alt="Союз Мьюзик" width="112" height="112">
     </a>
@@ -66,6 +66,13 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h2l2.4 11.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.6L21 7H6m4 13h.01M18 20h.01"/></svg>
       <span class="counter gold" id="cart-count">0</span>
     </button>
+    <nav class="marketplace-header" aria-label="Наши маркетплейсы">
+      <span class="marketplace-header-label">Мы на маркетплейсах</span>
+      <a class="marketplace-brand marketplace-ozon" href="https://www.ozon.ru/seller/soyuz-myuzik/" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Ozon"><span class="marketplace-wordmark">ozon</span></a>
+      <a class="marketplace-brand marketplace-wb" href="https://www.wildberries.ru/seller/215699" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Wildberries"><span class="marketplace-wordmark">wildberries</span></a>
+      <a class="marketplace-brand marketplace-yandex" href="https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&amp;rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&amp;searchContext=sins_ctx" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Яндекс Маркете"><span class="marketplace-yandex-mark" aria-hidden="true">Я</span><span>Маркет</span></a>
+      <a class="marketplace-brand marketplace-avito" href="https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&amp;shopId=4715432&amp;page_from=from_item_card&amp;iid=8098571438&amp;sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Авито"><span class="marketplace-avito-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="marketplace-wordmark">avito</span></a>
+    </nav>
   </header>
 
   <main>
@@ -95,16 +102,6 @@
       <div class="editorial-heading"><div><h2 id="news-title">Новости</h2></div><a href="news.html">Все новости ↗</a></div>
       <div class="editorial-grid" id="editorial-home-news" aria-live="polite"></div>
     </section>
-
-  <section class="marketplace-panel" aria-label="Наши маркетплейсы">
-    <div class="marketplace-panel-heading"><h2>Мы на маркетплейсах</h2><p>Выбирайте площадку, где удобнее заказать.</p></div>
-    <nav class="marketplace-panel-links" aria-label="Магазины SOYUZ MUSIC">
-      <a href="https://www.ozon.ru/seller/soyuz-myuzik/" target="_blank" rel="noopener noreferrer">Ozon <span aria-hidden="true">↗</span></a>
-      <a href="https://www.wildberries.ru/seller/215699" target="_blank" rel="noopener noreferrer">Wildberries <span aria-hidden="true">↗</span></a>
-      <a href="https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&amp;rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&amp;searchContext=sins_ctx" target="_blank" rel="noopener noreferrer">Яндекс Маркет <span aria-hidden="true">↗</span></a>
-      <a href="https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&amp;shopId=4715432&amp;page_from=from_item_card&amp;iid=8098571438&amp;sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505" target="_blank" rel="noopener noreferrer">Авито <span aria-hidden="true">↗</span></a>
-    </nav>
-  </section>
 
     <section class="category-strip" id="categories" aria-label="Категории">
       <button class="category-card vinyl-card" data-category-jump="vinyl" aria-label="Открыть винил"><picture><source srcset="category-reference.webp?v=43" type="image/webp"><img src="category-reference.png" alt="" width="1774" height="887" loading="lazy" decoding="async"></picture></button>
