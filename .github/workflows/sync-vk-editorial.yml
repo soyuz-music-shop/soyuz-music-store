@@ -1,0 +1,46 @@
+name: Обновить новости и музыкальные статьи из ВК
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/sync_vk_editorial.py"
+      - ".github/workflows/sync-vk-editorial.yml"
+  schedule:
+    - cron: "23 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vk-editorial-writes
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачать сайт
+        uses: actions/checkout@v5
+
+      - name: Получить публикации и все фотографии постов
+        env:
+          VK_EDITORIAL_TOKEN: ${{ secrets.VK_EDITORIAL_TOKEN }}
+        run: python scripts/sync_vk_editorial.py --initial-limit 100
+
+      - name: Опубликовать ленту и изображения
+        run: |
+          git add editorial-data.json
+          if test -d editorial-images; then git add editorial-images; fi
+          if git diff --cached --quiet; then
+            echo "Новых публикаций нет"
+            exit 0
+          fi
+          git config user.name "soyuz-music-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -m "Обновить публикации из ВКонтакте"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          exit 1

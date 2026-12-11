@@ -18,11 +18,13 @@
     if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.dataset.theme = savedTheme;
   </script>
   <link rel="preload" as="image" type="image/webp" href="hero-new-shelf.webp?v=43" media="(min-width: 901px)" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css?v=48">
+  <link rel="stylesheet" href="styles.css?v=49">
+  <link rel="stylesheet" href="editorial.css?v=1">
   <script src="auth-config.js?v=31"></script>
   <script src="auth.js?v=47" defer></script>
   <script src="external-browser.js?v=31" defer></script>
   <script src="app.js?v=47" defer></script>
+  <script src="editorial.js?v=1" defer></script>
 </head>
 <body>
   <header class="site-header" id="top">
@@ -33,6 +35,8 @@
     <nav class="main-nav" id="main-nav" aria-label="Основная навигация">
       <a class="active" href="#catalog">Каталог</a>
       <a href="#new">Новинки</a>
+      <a href="#news">Новости</a>
+      <a href="articles.html">Музыкальные статьи</a>
       <a href="#about">О нас</a>
     </nav>
     <form class="header-search" id="search-form" role="search">
@@ -101,6 +105,11 @@
       </div>
       <div class="featured-items" id="featured-items" aria-live="off"></div>
       <div class="featured-pagination" id="featured-pagination" aria-label="Переключение новинок"></div>
+    </section>
+
+    <section class="editorial-section" id="news" aria-labelledby="news-title">
+      <div class="editorial-heading"><div><p class="eyebrow">Публикации SOYUZ MUSIC</p><h2 id="news-title">Новости</h2></div><a href="news.html">Все новости ↗</a></div>
+      <div class="editorial-grid" id="editorial-home-news" aria-live="polite"></div>
     </section>
 
     <section class="category-strip" id="categories" aria-label="Категории">
@@ -199,7 +208,7 @@
   <footer>
     <img class="site-logo" src="logo-theme.png?v=12" alt="" width="72" height="72">
     <p>© <span id="year"></span> Союз Мьюзик.</p>
-    <p>Оплата и доставка — через Ozon</p>
+    <nav class="marketplace-links" aria-label="Наши маркетплейсы"><span>Мы на маркетплейсах:</span><a href="https://www.ozon.ru/seller/soyuz-myuzik/" target="_blank" rel="noopener noreferrer">Ozon</a><a href="https://www.wildberries.ru/seller/215699" target="_blank" rel="noopener noreferrer">Wildberries</a><a href="https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&amp;rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&amp;searchContext=sins_ctx" target="_blank" rel="noopener noreferrer">Яндекс Маркет</a><a href="https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&amp;shopId=4715432&amp;page_from=from_item_card&amp;iid=8098571438&amp;sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505" target="_blank" rel="noopener noreferrer">Авито</a></nav>
   </footer>
 
   <dialog class="auth-dialog" id="auth-dialog">
