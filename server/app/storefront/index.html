@@ -20,7 +20,10 @@
   
   
   <link rel="stylesheet" href="/assets/preview.css?v=335">
+  <link rel="stylesheet" href="/assets/editorial.css?v=1">
   <script src="/assets/preview.js?v=335" defer></script>
+  <script src="/assets/editorial.js?v=1" defer></script>
+  <script src="/assets/marketplaces.js?v=1" defer></script>
   <script type="module" src="/assets/catalog-ui.js?v=426-projection-candidate"></script>
   <script src="/assets/account-entry.js?v=423a-orders" defer></script>
 </head>
@@ -33,6 +36,8 @@
     <nav class="main-nav" id="main-nav" aria-label="Основная навигация">
       <a class="active" href="#catalog">Каталог</a>
       <a href="#new-carousel">Новинки</a>
+      <a href="#news-feed">Новости</a>
+      <a href="#music-articles">Статьи</a>
       <a href="#about">О нас</a>
     </nav>
     <form class="header-search" id="search-form" role="search">
@@ -107,6 +112,16 @@
     </section>
 
     <section id="content-banners" class="featured-carousel" aria-label="Баннеры" hidden></section>
+
+    <section class="editorial-section" id="news-feed" aria-labelledby="news-title">
+      <div class="editorial-heading"><div><p class="eyebrow">Публикации SOYUZ MUSIC</p><h2 id="news-title">Новости и новинки</h2><p>Наши рассказы о новых поступлениях и музыкальных релизах.</p></div></div>
+      <div class="editorial-grid" id="news-items" aria-live="polite"><p class="editorial-empty">Загружаем публикации…</p></div>
+    </section>
+
+    <section class="editorial-section editorial-section-alt" id="music-articles" aria-labelledby="articles-title">
+      <div class="editorial-heading"><div><p class="eyebrow">О музыке</p><h2 id="articles-title">Музыкальные статьи</h2><p>Истории об исполнителях, альбомах и музыке.</p></div></div>
+      <div class="editorial-grid" id="article-items" aria-live="polite"><p class="editorial-empty">Загружаем статьи…</p></div>
+    </section>
 
     <section class="category-strip" id="categories" aria-label="Категории">
       <button class="category-card vinyl-card" data-category-jump="vinyl" aria-label="Открыть винил"><picture><source srcset="/assets/category-reference.webp" type="image/webp"><img src="/assets/category-reference.webp" alt="" width="1774" height="887" loading="lazy" decoding="async"></picture></button>
@@ -204,6 +219,7 @@
   <footer>
     <img class="site-logo" src="/assets/logo-theme.png" alt="" width="72" height="72">
     <p>© <span id="year"></span> Союз Мьюзик.</p>
+    <nav class="marketplace-links" id="marketplace-links" aria-label="Наши магазины"></nav>
     <p>Оплата и доставка пока не подключены.</p>
   </footer>
 

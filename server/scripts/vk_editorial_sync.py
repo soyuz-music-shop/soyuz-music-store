@@ -1,0 +1,170 @@
+"""Import public VK wall posts into the persistent Store editorial feed.
+
+No token or media URL is written to Git. The VK token is supplied through
+VK_EDITORIAL_TOKEN. The first run imports the requested number of recent posts;
+later runs page back until they reach an already published post. Failure leaves
+the previously published feed intact.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+
+from import_editorial import DEFAULT, publish
+
+BASELINE = Path(__file__).resolve().parents[1] / 'app/storefront/assets/editorial-data.json'
+API = 'https://api.vk.com/method/wall.get'
+VK_VERSION = '5.199'
+SOURCES = {'news': 'soyuz_music_shop', 'articles': 'boltendal'}
+MAX_PAGES = 10
+MAX_IMAGE = 5_000_000
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('Redirected image URL')
+
+def wall_page(domain, offset, token):
+    payload = urlencode({'domain': domain, 'offset': offset, 'count': 100,
+                         'filter': 'all', 'v': VK_VERSION, 'access_token': token}).encode()
+    req = Request(API, data=payload, headers={'User-Agent':'SOYUZ Store editorial sync/1.0'})
+    with build_opener(NoRedirect()).open(req, timeout=15) as result:
+        raw = result.read(2_000_001)
+    if len(raw) > 2_000_000: raise ValueError('VK response too large')
+    data = json.loads(raw)
+    if 'error' in data:
+        raise ValueError('VK API error code '+str(data['error'].get('error_code','unknown')))
+    response = data.get('response')
+    if not isinstance(response,dict) or not isinstance(response.get('items'),list):
+        raise ValueError('Invalid VK response')
+    return response['items']
+
+def post_key(post):
+    owner,post_id = post.get('owner_id'),post.get('id')
+    if type(owner) is not int or type(post_id) is not int or not post_id>0: raise ValueError('Invalid VK post identity')
+    return f'vk_{owner}_{post_id}'
+
+def post_text(value):
+    if not isinstance(value,str):return ''
+    # VK community links are UI markup, not part of the readable article.
+    value=re.sub(r'\[club\d+\|([^\]]+)\]',r'\1',value)
+    return value.strip()[:30000]
+
+def article_attachment(post):
+    for att in post.get('attachments',[]) or []:
+        if not isinstance(att,dict):continue
+        data=att.get(att.get('type')) if att.get('type') in ('article','link') else None
+        if not isinstance(data,dict):continue
+        url=data.get('url')
+        if not isinstance(url,str):continue
+        parsed=urlsplit(url)
+        if parsed.scheme=='https' and parsed.hostname in ('vk.com','www.vk.com','vk.ru','www.vk.ru') and ('article' in parsed.path or parsed.path.startswith('/@')):
+            return data
+    return None
+
+def photo_url(post):
+    for att in post.get('attachments',[]) or []:
+        if not isinstance(att,dict) or att.get('type')!='photo':continue
+        photo=att.get('photo') or {}
+        sizes=photo.get('sizes') or []
+        if isinstance(sizes,list):
+            ranked=sorted((s for s in sizes if isinstance(s,dict) and isinstance(s.get('url'),str)),key=lambda s: (s.get('width') or 0)*(s.get('height') or 0),reverse=True)
+            if ranked:return ranked[0]['url']
+    return None
+
+def image_for_post(post, image_dir):
+    url=photo_url(post)
+    if not url:return None
+    parsed=urlsplit(url)
+    host=parsed.hostname or ''
+    if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net')) or parsed.username or parsed.password:
+        return None
+    key=post_key(post)
+    image_dir.mkdir(parents=True,exist_ok=True)
+    try:
+        with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'SOYUZ Store editorial sync/1.0'}),timeout=15) as result:
+            image=result.read(MAX_IMAGE+1)
+        if len(image)>MAX_IMAGE: return None
+        extension = 'jpg' if image.startswith(b'\xff\xd8\xff') else 'png' if image.startswith(b'\x89PNG\r\n\x1a\n') else 'webp' if image[:4]==b'RIFF' and image[8:12]==b'WEBP' else None
+        if not extension:return None
+        filename=key+'.'+extension
+        fd,tmp=tempfile.mkstemp(prefix='.image-',dir=image_dir)
+        try:
+            with os.fdopen(fd,'wb') as out:
+                out.write(image);out.flush();os.fsync(out.fileno())
+            os.replace(tmp,image_dir/filename)
+        finally:
+            if os.path.exists(tmp):os.unlink(tmp)
+        return '/api/v1/editorial/images/'+filename
+    except (OSError,ValueError):
+        return None
+
+def entry(post,kind,image_dir):
+    key=post_key(post)
+    stamp=post.get('date')
+    if type(stamp) is not int or not 1_500_000_000 <= stamp <= 4_102_444_800:
+        raise ValueError('Invalid VK publication date')
+    published=datetime.fromtimestamp(stamp,timezone.utc)
+    text=post_text(post.get('text'))
+    article=article_attachment(post) if kind=='articles' else None
+    title=article.get('title') if article and isinstance(article.get('title'),str) else None
+    title=(title or text.splitlines()[0] if text else title or 'Публикация от '+published.strftime('%d.%m.%Y')).strip()[:240]
+    if not title:title='Публикация от '+published.strftime('%d.%m.%Y')
+    excerpt=text[:500] if text else 'Фото и материалы публикации во ВКонтакте.'
+    body=text if text else excerpt
+    source_url=article['url'] if article else f'https://vk.com/wall{post["owner_id"]}_{post["id"]}'
+    return {'id':key,'title':title,'excerpt':excerpt,'body':body,'published_at':published.isoformat(),
+            'source_url':source_url,'image':image_for_post(post,image_dir),'external_only':bool(article)}
+
+def synchronize(token, destination=DEFAULT, initial_limit=100):
+    if not token:raise ValueError('VK_EDITORIAL_TOKEN is missing')
+    current=json.loads((destination if destination.is_file() else BASELINE).read_text(encoding='utf-8'))
+    upcoming={};counts={}
+    for kind,domain in SOURCES.items():
+        known={item['id'] for item in current[kind]}
+        new=[];overlap=False
+        for page in range(MAX_PAGES):
+            posts=wall_page(domain,page*100,token)
+            for post in posts:
+                key=post_key(post)
+                # An old pinned entry may precede newer posts; do not treat it as the cursor.
+                if key in known and post.get('is_pinned')==1:continue
+                if key in known:overlap=True;break
+                if not known and len(new)>=initial_limit:break
+                new.append(post)
+            if overlap or not known and len(new)>=initial_limit or len(posts)<100:break
+        else:
+            if known:raise ValueError('VK history gap: no known post within '+str(MAX_PAGES*100)+' recent records')
+        additions=[entry(post,kind,destination.parent/'images') for post in new]
+        upcoming[kind]=(additions+current[kind])[:500]
+        counts[kind]=len(additions)
+    current.update(upcoming)
+    # Importer validates all links and writes one atomic replacement after both sources succeed.
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix='.editorial-input-',suffix='.json',dir=destination.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as out:json.dump(current,out,ensure_ascii=False)
+        publish(tmp,destination)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+    return counts
+
+def main():
+    parser=argparse.ArgumentParser(description='Sync recent VK wall posts to SOYUZ Store')
+    parser.add_argument('--initial-limit',type=int,default=100)
+    args=parser.parse_args()
+    if not 0 <= args.initial_limit <= 100:parser.error('initial-limit must be 0..100')
+    try:
+        result=synchronize(os.environ.get('VK_EDITORIAL_TOKEN',''),initial_limit=args.initial_limit)
+        print('VK_EDITORIAL_SYNC_PASS',json.dumps(result,ensure_ascii=False))
+    except Exception as exc:
+        # Never print token, request body, or remote error payload.
+        print('VK_EDITORIAL_SYNC_FAIL',type(exc).__name__,str(exc) if isinstance(exc,ValueError) else '',file=sys.stderr)
+        raise SystemExit(1)
+
+if __name__=='__main__':main()

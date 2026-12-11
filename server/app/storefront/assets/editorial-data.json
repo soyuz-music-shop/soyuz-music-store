@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "news": [],
+  "articles": [],
+  "marketplaces": [
+    {"name": "Ozon", "url": "https://www.ozon.ru/seller/soyuz-myuzik/"},
+    {"name": "Wildberries", "url": "https://www.wildberries.ru/seller/215699"},
+    {"name": "Яндекс Маркет", "url": "https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&searchContext=sins_ctx"},
+    {"name": "Авито", "url": "https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&shopId=4715432&page_from=from_item_card&iid=8098571438&sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505"}
+  ]
+}

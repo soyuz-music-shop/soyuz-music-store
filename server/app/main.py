@@ -8,6 +8,7 @@ from app.catalog import router as catalog_router
 from app.account_runtime import account_app, rate
 from app.basket_http import create_router as create_basket_router
 from app.notification_http import create_router as create_notification_router
+from app.editorial import public_feed, public_image
 
 from app.admin_runtime import AdminDispatch
 
@@ -52,6 +53,14 @@ def ready():
 STOREFRONT = Path(__file__).resolve().parent / 'storefront'
 app.mount('/assets', StaticFiles(directory=STOREFRONT / 'assets'), name='storefront-assets')
 
+@app.get('/api/v1/editorial')
+def editorial_feed():
+    return JSONResponse(public_feed(), headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+@app.get('/api/v1/editorial/images/{name}')
+def editorial_image(name: str):
+    return public_image(name)
+
 @app.get('/')
 def index():
     return FileResponse(STOREFRONT / 'index.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://ir.ozone.ru; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff'})
@@ -59,3 +68,7 @@ def index():
 @app.get('/account.html')
 def account_page():
     return FileResponse(STOREFRONT / 'account.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'})
+
+@app.get('/publication.html')
+def publication_page():
+    return FileResponse(STOREFRONT / 'publication.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy':'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'})

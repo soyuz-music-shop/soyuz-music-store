@@ -1,0 +1,26 @@
+'use strict';
+(() => {
+  const make = (tag, cls, value) => {const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=String(value);return e;};
+  const permittedImage = src => typeof src==='string' && (/^\/assets\/editorial-images\/[a-zA-Z0-9._-]+\.(?:webp|png|jpg|jpeg)$/.test(src) || /^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(src) || /^\/api\/v1\/editorial\/images\/vk_-?\d+_\d+\.(?:jpg|png|webp)$/.test(src));
+  const date = value => {const d=new Date(value);return Number.isNaN(d.getTime())?'':new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeZone:'Europe/Moscow'}).format(d);};
+  function cards(list,container,type){
+    container.replaceChildren();
+    if(!Array.isArray(list)||!list.length){container.append(make('p','editorial-empty','Публикации скоро появятся.'));return;}
+    for(const entry of list.slice(0,9)){
+      if(!entry||typeof entry.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(entry.id)||typeof entry.title!=='string')continue;
+      const card=make('article','editorial-card'),link=make('a','editorial-card-link');
+      link.href='/publication.html?type='+type+'&id='+encodeURIComponent(entry.id);
+      if(permittedImage(entry.image)) {const img=make('img','editorial-card-image');img.src=entry.image;img.alt='';img.loading='lazy';img.decoding='async';link.append(img);}
+      else link.append(make('span','editorial-card-art',type==='news'?'НОВИНКИ':'МУЗЫКА'));
+      const copy=make('span','editorial-card-copy');
+      const published=date(entry.published_at);if(published)copy.append(make('time','editorial-date',published));
+      copy.append(make('strong','editorial-card-title',entry.title));
+      if(entry.excerpt)copy.append(make('span','editorial-excerpt',entry.excerpt));
+      copy.append(make('span','editorial-read','Читать →'));link.append(copy);card.append(link);container.append(card);
+    }
+    if(!container.children.length)container.append(make('p','editorial-empty','Публикации скоро появятся.'));
+  }
+  fetch('/api/v1/editorial',{cache:'no-store',credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('feed');return r.json();}).then(data=>{
+    cards(data.news,document.querySelector('#news-items'),'news');cards(data.articles,document.querySelector('#article-items'),'articles');
+  }).catch(()=>{for(const selector of ['#news-items','#article-items'])document.querySelector(selector).replaceChildren(make('p','editorial-empty','Не удалось загрузить публикации. Попробуйте обновить страницу.'));});
+})();

@@ -1,11 +1,13 @@
 import time
 import os
+import subprocess
 from sqlalchemy import text
 from app.db import engine
 
 def main():
     db = engine()
     next_news_scan = 0.0
+    next_editorial_scan = 0.0
     while True:
         try:
             with db.begin() as conn:
@@ -34,6 +36,16 @@ def main():
                         getattr(notification_news, name)(conn)
                 except Exception:
                     print('M423A_NOTIFICATION_NEWS_HOLD', flush=True)
+        # Optional VK editorial import. Feed lives on shared persistent own-media;
+        # failures never affect the order/catalog worker heartbeat.
+        if os.environ.get('SOYUZ_EDITORIAL_SYNC') == '1' and time.monotonic() >= next_editorial_scan:
+            next_editorial_scan = time.monotonic() + 300
+            try:
+                result = subprocess.run([os.environ.get('PYTHON', 'python'), '/app/scripts/vk_editorial_sync.py'],
+                                        timeout=100, check=False, capture_output=True, env=os.environ.copy())
+                print('EDITORIAL_SYNC_PASS' if result.returncode == 0 else 'EDITORIAL_SYNC_HOLD', flush=True)
+            except Exception:
+                print('EDITORIAL_SYNC_HOLD', flush=True)
         time.sleep(10)
 
 if __name__ == '__main__':
