@@ -3,13 +3,15 @@
 .editorial-section-alt{background:var(--white);border-block:1px solid var(--line)}
 .editorial-heading{max-width:1480px;margin:0 auto 24px}
 .editorial-heading h2{margin:0 0 8px;font-size:clamp(30px,3.8vw,52px);letter-spacing:-.05em;line-height:1.08}
+.editorial-heading h1{margin:0 0 10px;font-size:clamp(38px,4.7vw,68px);letter-spacing:-.055em;line-height:1.06}
+.editorial-archive{min-height:65vh}
+.articles-page .publication-header a[aria-current="page"]{color:var(--gold)}
 .editorial-heading p:last-child{margin:0;color:var(--muted);font-size:15px}
 .editorial-grid{max-width:1480px;margin:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .editorial-card{min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--paper);overflow:hidden;box-shadow:var(--shadow)}
 .editorial-card-link{display:block;height:100%;text-decoration:none}
 .editorial-card-link:hover,.editorial-card-link:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-.editorial-card-art,.editorial-card-image{display:grid;place-items:center;width:100%;height:clamp(170px,19vw,250px);object-fit:cover;background:radial-gradient(circle at 75% 25%,#735728,transparent 55%),linear-gradient(135deg,#141311,#383124);color:#e8c67a;font-size:clamp(18px,2.1vw,30px);letter-spacing:.18em;font-weight:800}
-.editorial-section-alt .editorial-card-art{background:radial-gradient(circle at 28% 80%,#503b1a,transparent 55%),linear-gradient(125deg,#191714,#3c3930)}
+.editorial-card-image{display:block;width:100%;height:clamp(170px,19vw,250px);object-fit:cover;background:var(--surface-soft)}
 .editorial-card-copy{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:20px;min-height:170px}
 .editorial-date{font-size:12px;color:var(--muted);font-weight:700}
 .editorial-card-title{font-size:clamp(17px,1.5vw,23px);line-height:1.3;overflow-wrap:anywhere}
@@ -43,7 +45,7 @@
 @media(max-width:700px){
   .editorial-section{padding:38px 14px;scroll-margin-top:112px}
   .editorial-grid{grid-template-columns:1fr}
-  .editorial-card-art,.editorial-card-image{height:190px}
+  .editorial-card-image{height:190px}
   .editorial-card-copy{min-height:0}
   .publication-header{gap:14px;flex-wrap:wrap}
   .publication-shell{padding:28px 16px 60px}

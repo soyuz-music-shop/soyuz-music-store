@@ -14,8 +14,7 @@
       if(!entry||typeof entry.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(entry.id)||typeof entry.title!=='string')continue;
       const card=make('article','editorial-card'),link=make('a','editorial-card-link');
       link.href='/publication.html?type='+type+'&id='+encodeURIComponent(entry.id);
-      if(permittedImage(entry.image)) {const img=make('img','editorial-card-image');img.src=entry.image;img.alt='';img.loading='lazy';img.decoding='async';link.append(img);}
-      else link.append(make('span','editorial-card-art',type==='news'?'НОВИНКИ':'МУЗЫКА'));
+      if(permittedImage(entry.image)) {const img=make('img','editorial-card-image');img.src=entry.image;img.alt='';img.loading='lazy';img.decoding='async';img.addEventListener('error',()=>img.remove(),{once:true});link.append(img);}
       const copy=make('span','editorial-card-copy');
       const published=date(entry.published_at);if(published)copy.append(make('time','editorial-date',published));
       copy.append(make('strong','editorial-card-title',entry.title));
@@ -27,6 +26,8 @@
     more.addEventListener('click',()=>{visible+=9;render();});render();
   }
   fetch('/api/v1/editorial',{cache:'no-store',credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('feed');return r.json();}).then(data=>{
-    cards(data.news,document.querySelector('#news-items'),'news');cards(data.articles,document.querySelector('#article-items'),'articles');
-  }).catch(()=>{for(const selector of ['#news-items','#article-items'])document.querySelector(selector).replaceChildren(make('p','editorial-empty','Не удалось загрузить публикации. Попробуйте обновить страницу.'));});
+    const news=document.querySelector('#news-items'),articles=document.querySelector('#article-items');
+    if(news)cards(data.news,news,'news');
+    if(articles)cards(data.articles,articles,'articles');
+  }).catch(()=>{for(const selector of ['#news-items','#article-items']){const target=document.querySelector(selector);if(target)target.replaceChildren(make('p','editorial-empty','Не удалось загрузить публикации. Попробуйте обновить страницу.'));}});
 })();

@@ -72,3 +72,7 @@ def account_page():
 @app.get('/publication.html')
 def publication_page():
     return FileResponse(STOREFRONT / 'publication.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy':'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'})
+
+@app.get('/articles.html')
+def articles_page():
+    return FileResponse(STOREFRONT / 'articles.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy':'strict-origin-when-cross-origin', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'})

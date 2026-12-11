@@ -68,13 +68,21 @@ def article_attachment(post):
     return None
 
 def photo_url(post):
-    for att in post.get('attachments',[]) or []:
-        if not isinstance(att,dict) or att.get('type')!='photo':continue
-        photo=att.get('photo') or {}
+    def candidate(photo):
+        if not isinstance(photo,dict):return None
         sizes=photo.get('sizes') or []
         if isinstance(sizes,list):
             ranked=sorted((s for s in sizes if isinstance(s,dict) and isinstance(s.get('url'),str)),key=lambda s: (s.get('width') or 0)*(s.get('height') or 0),reverse=True)
             if ranked:return ranked[0]['url']
+        return photo.get('url') if isinstance(photo.get('url'),str) else None
+    for source in [post]+[p for p in (post.get('copy_history') or [])[:1] if isinstance(p,dict)]:
+        for att in source.get('attachments',[]) or []:
+            if not isinstance(att,dict):continue
+            data=att.get(att.get('type')) if att.get('type') in ('photo','link','article') else None
+            if not isinstance(data,dict):continue
+            photo=data if att.get('type')=='photo' else data.get('photo')
+            found=candidate(photo)
+            if found:return found
     return None
 
 def image_for_post(post, image_dir):
@@ -82,7 +90,7 @@ def image_for_post(post, image_dir):
     if not url:return None
     parsed=urlsplit(url)
     host=parsed.hostname or ''
-    if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net')) or parsed.username or parsed.password:
+    if parsed.scheme!='https' or not (host.endswith('.userapi.com') or host.endswith('.vkuser.net') or host.endswith('.vk-cdn.net')) or parsed.username or parsed.password:
         return None
     key=post_key(post)
     image_dir.mkdir(parents=True,exist_ok=True)
@@ -118,8 +126,10 @@ def entry(post,kind,image_dir):
     excerpt=text[:500] if text else 'Фото и материалы публикации во ВКонтакте.'
     body=text if text else excerpt
     source_url=article['url'] if article else f'https://vk.com/wall{post["owner_id"]}_{post["id"]}'
+    image=image_for_post(post,image_dir)
+    if not image: raise ValueError('VK image unavailable for '+key)
     return {'id':key,'title':title,'excerpt':excerpt,'body':body,'published_at':published.isoformat(),
-            'source_url':source_url,'image':image_for_post(post,image_dir),'external_only':bool(article)}
+            'source_url':source_url,'image':image,'external_only':bool(article)}
 
 def synchronize(token, destination=DEFAULT, initial_limit=100):
     if not token:raise ValueError('VK_EDITORIAL_TOKEN is missing')

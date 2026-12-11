@@ -5,7 +5,7 @@
   const target=document.querySelector('#publication-content'),back=document.querySelector('#publication-back');
   const fail=()=>target.replaceChildren(make('p','editorial-empty','Публикация не найдена.'));
   if(!['news','articles'].includes(type)||!id||!/^[a-zA-Z0-9_-]{1,100}$/.test(id)){fail();return;}
-  back.href=type==='news'?'/#news-feed':'/#music-articles';
+  back.href=type==='news'?'/#news-feed':'/articles.html';
   fetch('/api/v1/editorial',{cache:'no-store',credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error('feed');return r.json();}).then(data=>{
     const item=Array.isArray(data[type])&&data[type].find(x=>x.id===id);
     if(!item||typeof item.title!=='string'||!item.title.trim()){fail();return;}
