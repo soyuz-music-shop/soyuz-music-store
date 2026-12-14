@@ -137,19 +137,6 @@ let products = [];
 let artistNames = [];
 let waitlistRows = [];
 
-const themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
-const currentTheme = () => document.documentElement.dataset.theme || (themeMedia.matches ? 'dark' : 'light');
-
-function renderThemeToggle() {
-  const dark = currentTheme() === 'dark';
-  const button = document.querySelector('#theme-toggle');
-  button.setAttribute('aria-label', dark ? 'Включить светлую тему' : 'Включить тёмную тему');
-  button.setAttribute('aria-pressed', String(dark));
-  button.dataset.theme = dark ? 'dark' : 'light';
-  button.title = dark ? 'Светлая тема' : 'Тёмная тема';
-  document.querySelector('#theme-color').content = dark ? '#11100e' : '#f6f3ed';
-}
-
 window.addEventListener('pageshow', () => {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -642,16 +629,6 @@ el('#favorites-back').addEventListener('click', () => {
   render();
   el('#catalog').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
-el('#theme-toggle').addEventListener('click', () => {
-  const nextTheme = currentTheme() === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = nextTheme;
-  localStorage.setItem('soyuz-theme', nextTheme);
-  renderThemeToggle();
-});
-themeMedia.addEventListener('change', () => {
-  if (!document.documentElement.dataset.theme) renderThemeToggle();
-});
-renderThemeToggle();
 function resetFilters() {
   const maxPrice = Number(el('#price-range').max);
   state.search = '';
