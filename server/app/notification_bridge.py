@@ -5,6 +5,7 @@ transaction (never while holding the bridge singleton lock).
 import hashlib,json,uuid
 from datetime import datetime,timezone
 from sqlalchemy import text
+from app.stock_delta_notice import notice_baseline, mail_stock_fresh, fanout_action
 
 
 def q(c,sql,**params):
@@ -15,7 +16,7 @@ def capture_restock(c, *, epoch, sequence, ean, version, issued_at, old, quantit
     # Never notify on bootstrap, withdrawal/rejoin, historical replay or stale baseline.
     if (historical or old is None or old['withdrawn'] or old['quantity'] != 0
             or quantity <= 0 or version <= old['version']
-            or not 0 <= clock-old['received_at'] <= 30
+            or not notice_baseline(c,epoch,old,version,clock)
             or not -5 <= clock-issued_at <= 30 or issued_at < old['received_at']):
         return False
     if not q(c,'SELECT 1 FROM store.catalog_effective_v1 WHERE ean=:e',e=ean).scalar_one_or_none():
@@ -45,6 +46,11 @@ def fanout_restock_page(c,limit=100):
         WHERE source='shadow' AND kind='restock' AND fanout_completed_at IS NULL
         ORDER BY occurred_at,id LIMIT 1 FOR UPDATE SKIP LOCKED""").mappings().one_or_none()
     if ev is None:return None
+    action=fanout_action(c,ev,int(datetime.now(timezone.utc).timestamp()))
+    if action=='defer':return None
+    if action=='drop':
+        q(c,'UPDATE store.customer_notification_events SET fanout_completed_at=CURRENT_TIMESTAMP WHERE id=:id',id=ev['id'])
+        return {'created':0,'complete':True}
     rows=q(c,"""SELECT account_id FROM store.customer_waitlist_items WHERE ean=:e
         AND CAST(account_id AS text)>:after ORDER BY CAST(account_id AS text) LIMIT :n""",e=ev['ean'],after=ev['fanout_after'] or '',n=limit+1).scalars().all()
     count=0
@@ -117,6 +123,6 @@ def restock_mail_eligible(c,notification_id,*,clock,state="held"):
     if not q(c,'SELECT email_enabled FROM store.customer_waitlist_items WHERE account_id=:a AND ean=:e AND updated_at<=:at',a=aid,e=ean,at=r['occurred_at']).scalar_one_or_none():return False
     if not q(c,'SELECT 1 FROM store.catalog_effective_v1 WHERE ean=:e',e=ean).scalar_one_or_none():return False
     st=q(c,'SELECT quantity,withdrawn,received_at FROM store.shadow_bridge_stock_v1 WHERE ean=:e',e=ean).mappings().one_or_none()
-    if not st or st['withdrawn'] or not 0<=clock-st['received_at']<=30:return False
+    if not st or st['withdrawn'] or not mail_stock_fresh(c,st,clock):return False
     held=q(c,'SELECT coalesce(sum(quantity),0) FROM store.shadow_bridge_holds_v1 WHERE ean=:e',e=ean).scalar_one()
     return st['quantity']>held

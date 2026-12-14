@@ -32,6 +32,11 @@ import {mountBasketUI} from './basket-ui.js?v=423a-orders';
     return p;
   }
   const availability = x => x.in_stock_at_snapshot?'В наличии':x.stock_as_of===null?'Наличие уточняется':'Нет в наличии';
+  function appendStockConfirmation(container, x, positive){
+    if(positive===true && x.stock_confirmation_required===true){
+      container.append(make('span','stock-confirmation','Актуальное наличие подтвердим при оформлении заказа.'));
+    }
+  }
   function card(x){
     const name=displayName(x);
     const el=make('article','product-card');el.dataset.category=x.category;el.dataset.product=x.ean;
@@ -49,7 +54,7 @@ import {mountBasketUI} from './basket-ui.js?v=423a-orders';
     const details=make('p','album-details'+(name.details?'':' empty'),name.details||'');if(!name.details)details.setAttribute('aria-hidden','true');info.append(details);
     const carrier={vinyl:'LP',cd:'CD',tape:'MC',book:'Книга',movie:'Фильм'}[x.category]||x.media;
     if(carrier){const chips=make('div','chips');chips.append(make('span','',carrier));info.append(chips);}
-    const pr=make('div','price-row');pr.append(make('span','price',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),availability(x)));info.append(pr);
+    const pr=make('div','price-row');pr.append(make('span','price',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),availability(x)));info.append(pr);appendStockConfirmation(info,x,x.in_stock_at_snapshot);
     const buy=make('button','buy-button',x.in_stock_at_snapshot?'В корзину':'Сообщить о поступлении');if(x.in_stock_at_snapshot===false)notificationUI.bindWaitlist(buy,x);else basketUI.bindBuy(buy,x);info.append(buy);
     el.append(cover,info);
     el.addEventListener('click',e=>{if(!e.target.closest('button'))openDetail(x.ean);});
@@ -171,6 +176,7 @@ function displayName(x){
       const pr=make('div','detail-price-row');
       pr.append(make('strong','',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),availability(x)));
       info.append(pr);
+      appendStockConfirmation(info,x,x.in_stock_at_snapshot);
       const actions=make('div','detail-actions'),buy=make('button','buy-button',x.in_stock_at_snapshot?'В корзину':'Сообщить о поступлении'),fav=make('button','detail-favorite');
       if(x.in_stock_at_snapshot===false)notificationUI.bindWaitlist(buy,x);else basketUI.bindBuy(buy,x);basketUI.bindFavorite(fav,x.ean,true);actions.append(buy,fav);
       info.append(actions);
@@ -284,7 +290,7 @@ function displayName(x){
         const b=make('button','featured-item');b.type='button';b.dataset.featuredEan=s.ean;b.setAttribute('aria-label','Открыть карточку: '+[s.artist,s.title].filter(Boolean).join(' — '));
         const imageBox=make('span','featured-image'),picture=make('picture'),img=make('img');img.src=s.image;img.alt='';img.loading='lazy';img.decoding='async';picture.append(img);imageBox.append(picture);
         const copy=make('span','featured-item-text');copy.append(make('strong','featured-item-artist',s.artist||''),make('span','featured-item-album',s.title||''));
-        if(s.text)copy.append(make('span','featured-item-description',s.text));copy.append(make('span','featured-item-description',({in_stock:'В наличии',out_of_stock:'Нет в наличии',unknown:'Наличие уточняется'})[s.stock_status]||'Наличие уточняется'));b.append(imageBox,copy);track.append(b);
+        if(s.text)copy.append(make('span','featured-item-description',s.text));copy.append(make('span','featured-item-description',({in_stock:'В наличии',out_of_stock:'Нет в наличии',unknown:'Наличие уточняется'})[s.stock_status]||'Наличие уточняется'));appendStockConfirmation(copy,s,s.stock_status==='in_stock');b.append(imageBox,copy);track.append(b);
       }
       dots.replaceChildren();
       for(let i=0;i<pages();i++){
@@ -336,7 +342,7 @@ function displayName(x){
     initFeatured(d.carousel);
     if(d.revision===0)return;
     const a=d.about,title=$('#about-title'),copy=$('#about-copy');$('#about-eyebrow').textContent=a.eyebrow;title.textContent=a.title;title.style.whiteSpace='pre-line';title.style.fontSize=`clamp(28px,6vw,${a.heading_px}px)`;copy.replaceChildren();copy.style.fontSize=a.body_px+'px';for(const p of a.paragraphs){const n=make('p','',p);n.style.whiteSpace='pre-line';copy.append(n);}const signature=make('p','about-signature',a.signature);signature.style.whiteSpace='pre-line';copy.append(signature);
-    const banners=$('#content-banners');banners.replaceChildren();for(const b of d.banners){const row=make(b.ean?'button':'article','featured-item');if(b.ean){row.type='button';row.onclick=()=>openDetail(b.ean);}const img=make('img');img.src=b.image;img.alt='';img.loading='lazy';img.style.maxWidth='100%';img.style.maxHeight='280px';img.style.objectFit='contain';row.append(img,make('strong','featured-item-artist',b.title),make('span','featured-item-description',b.text));if(b.ean)row.append(make('span','featured-item-description',({in_stock:'В наличии',out_of_stock:'Нет в наличии',unknown:'Наличие уточняется'})[b.stock_status]||'Наличие уточняется'));banners.append(row);}banners.hidden=!d.banners.length;
+    const banners=$('#content-banners');banners.replaceChildren();for(const b of d.banners){const row=make(b.ean?'button':'article','featured-item');if(b.ean){row.type='button';row.onclick=()=>openDetail(b.ean);}const img=make('img');img.src=b.image;img.alt='';img.loading='lazy';img.style.maxWidth='100%';img.style.maxHeight='280px';img.style.objectFit='contain';row.append(img,make('strong','featured-item-artist',b.title),make('span','featured-item-description',b.text));if(b.ean)row.append(make('span','featured-item-description',({in_stock:'В наличии',out_of_stock:'Нет в наличии',unknown:'Наличие уточняется'})[b.stock_status]||'Наличие уточняется'));if(b.ean)appendStockConfirmation(row,b,b.stock_status==='in_stock');banners.append(row);}banners.hidden=!d.banners.length;
   }
   get('/content').then(initContent).catch(()=>{$('#new-carousel').hidden=true;});
   get('/summary').then(s=>{if(s.sales_enabled!==false||s.data_mode!=='shared')throw Error('Unexpected summary');$('#hero-count').textContent=s.total+' товаров';for(const el of document.querySelectorAll('[data-count]'))el.textContent=el.dataset.count==='all'?s.total:(s.categories[el.dataset.count]||0);

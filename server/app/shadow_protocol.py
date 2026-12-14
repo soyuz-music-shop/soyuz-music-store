@@ -3,6 +3,7 @@ Not mounted in production. All mutators must use an externally committed
 transaction; the singleton row serializes cursors, stock and order transitions.
 """
 from datetime import datetime, timezone
+from app.stock_delta_safety import stock_fresh
 import hashlib, hmac, json, re, secrets, uuid
 from sqlalchemy import (MetaData, Table, Column, String, Integer, BigInteger, Boolean,
                         JSON, select, insert, update, func, and_, bindparam, case)
@@ -91,7 +92,7 @@ def create_pending(c,account_id,checkout_key,lines,*,fresh_seconds=30,clock=None
     if old:
         require(old['account_id']==aid and old['lines']==lines,'checkout_conflict');return old['id']
     for v in lines:
-        k=v['ean'];st=row(c,select(stock).where(stock.c.ean==k));require(st is not None and 0<=t-st['received_at']<=fresh_seconds,'stale_stock')
+        k=v['ean'];st=row(c,select(stock).where(stock.c.ean==k));require(st is not None and stock_fresh(c,s,st['received_at'],t,fresh_seconds),'stale_stock')
         require(not st['withdrawn'],'stock_withdrawn')
         held=c.execute(select(func.coalesce(func.sum(holds.c.quantity),0)).where(holds.c.ean==k)).scalar_one()
         require(st['quantity']-held>=v['quantity'],'insufficient_stock')
@@ -150,7 +151,7 @@ def _batch_hook_safe(hook):
     from pathlib import Path
     return (hook is notification_bridge.capture_restock and
             hashlib.sha256(Path(notification_bridge.__file__).read_bytes()).hexdigest()==
-            "2f9d094699273480c3f0bc9f02ee99035045acf9c24af93b6e9e205c839f9fbd")
+            "f58af187775f57d80cf7765634ba62a3a1c8b44b9e6741fcceb0dfd098031c40")
 
 def apply_stock(c,s,epoch,items,sequence,issued_at,*,clock=None,historical=False,restock_capture=None):
     check_epoch(s,epoch);require(type(items) is list and 1<=len(items)<=500,'invalid_batch');seen=set();t=now() if clock is None else clock

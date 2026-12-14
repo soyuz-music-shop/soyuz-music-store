@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.db import engine
+from app.stock_display import CONFIRMATION_SQL
 from app.catalog_names import artist_key, display_name, filter_artist
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
@@ -96,6 +97,7 @@ def public_item(row, detail=False):
         "is_new": recent_publication(c.get("created_at")),
         "in_stock_at_snapshot": row["quantity"] is not None and row["quantity"] > 0,
         "stock_as_of": row["source_updated_at"].isoformat() if row["source_updated_at"] is not None else None,
+        "stock_confirmation_required": row["quantity"] is not None and row["quantity"] > 0 and bool(row.get("stock_confirmation_required", row["quantity"] == 1)),
         "sales_enabled": False, "can_purchase": False,
     }
     if detail:
@@ -107,7 +109,7 @@ def public_item(row, detail=False):
             out[key] = value if type(value) in (str, int, float) else None
     return out
 
-COLS = "p.ean,p.card,s.quantity,s.source_updated_at,r.amount_minor,r.status," + CATEGORY + " AS category"
+COLS = "p.ean,p.card,s.quantity,s.source_updated_at,r.amount_minor,r.status," + CATEGORY + " AS category," + CONFIRMATION_SQL + " AS stock_confirmation_required"
 
 SEARCH_TEXT = """regexp_replace(translate(lower(concat_ws(' ', p.ean,
     p.card->>'name', p.card->>'artist', p.card->>'media', p.card->>'edition',

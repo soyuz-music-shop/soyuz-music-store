@@ -715,3 +715,6 @@ html, body { max-width: 100%; }
 .profile-preferences-dialog #notification-refresh {margin-top:12px;min-height:44px;}
 #profile-preferences-status:empty {display:none;}
 @media(max-width:480px){.profile-preferences-dialog{padding:16px;}}
+
+/* M426 delta stock display: neutral confirmation copy, not a warning. */
+.stock-confirmation { display: block; color: var(--muted); font-size: 12px; line-height: 1.45; margin: 4px 0 12px; white-space: normal; overflow-wrap: anywhere; }
