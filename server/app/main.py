@@ -59,3 +59,7 @@ def index():
 @app.get('/account.html')
 def account_page():
     return FileResponse(STOREFRONT / 'account.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy':'no-referrer', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options':'nosniff'})
+
+@app.get('/offer.html')
+def offer_page():
+    return FileResponse(STOREFRONT / 'offer.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff'})

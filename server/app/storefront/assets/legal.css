@@ -1,0 +1,28 @@
+/* Store legal pages — uses existing theme variables. */
+footer.store-legal-footer{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.3fr) minmax(0,.8fr);align-items:start;gap:24px;padding:24px 5vw;color:var(--muted);font-size:13px;line-height:1.55}
+.store-legal-footer .store-legal-brand{display:flex;align-items:flex-start;gap:14px;min-width:0}
+.store-legal-footer .store-legal-brand img{display:block;flex-shrink:0}
+.store-legal-footer p,.store-legal-footer p:last-child{margin:0 0 5px}
+.store-legal-footer a,.offer-page a{color:var(--gold);text-decoration:none;overflow-wrap:anywhere}
+.store-legal-footer a:hover,.offer-page a:hover{text-decoration:underline}
+.store-legal-footer .store-legal-links>a{font-weight:700;display:inline-block;margin-bottom:8px}
+.offer-page{min-height:100vh;background:var(--paper);color:var(--ink)}
+.offer-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 5vw;border-bottom:1px solid var(--line)}
+.offer-header img{display:block}
+.offer-document{max-width:980px;margin:0 auto;padding:40px 24px 72px}
+.offer-document h1{font-size:clamp(28px,5vw,46px);line-height:1.2;margin:0 0 18px}
+.offer-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-bottom:24px}
+.offer-print{border:1px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);padding:10px 16px;font:inherit;cursor:pointer}
+.offer-toc{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:20px 24px;margin:0 0 28px}
+.offer-toc h2{font-size:19px;margin:0 0 10px}
+.offer-toc ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.offer-toc a{font-size:14px}
+.offer-text{line-height:1.7;font-size:16px;overflow-wrap:anywhere}
+.offer-text p{margin:0 0 13px;color:var(--body-text)}
+.offer-text .offer-preamble{text-align:right}
+.offer-text .offer-preamble:first-child{text-align:center;font-weight:700}
+.offer-section{scroll-margin-top:24px;margin:28px 0}
+.offer-section h2{font-size:clamp(17px,2.4vw,22px);line-height:1.35;margin:0 0 15px}
+@media(max-width:850px){footer.store-legal-footer{grid-template-columns:1fr 1fr}.store-legal-links{grid-column:1/-1}}
+@media(max-width:560px){footer.store-legal-footer{grid-template-columns:1fr;gap:14px}.store-legal-links{grid-column:auto}.offer-document{padding:24px 16px 48px}.offer-toc{padding:16px}.offer-text{font-size:15px}}
+@media print{.offer-header,.offer-toolbar,.offer-toc,.offer-page .store-legal-footer{display:none!important}.offer-document{max-width:none;padding:0}.offer-page,.offer-text p{background:#fff!important;color:#000!important}.offer-section h2{break-after:avoid}.offer-text{font-size:11pt}.offer-document h1{font-size:20pt}}
