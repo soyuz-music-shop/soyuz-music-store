@@ -25,17 +25,27 @@
   <script src="/assets/account-entry.js?v=profile-r1" defer></script>
 <link rel="stylesheet" href="/assets/legal.css?v=profile-r1">
 <script src="/assets/legal.js?v=profile-r2" defer></script>
+<link rel="stylesheet" href="/assets/editorial.css?v=1">
+<script src="/assets/editorial.js?v=1" defer></script>
 </head>
 <body>
-  <header class="site-header" id="top">
+  <header class="site-header marketplace-site-header" id="top">
     <a class="brand" href="#top" aria-label="Союз Мьюзик — на главную">
       <img class="site-logo" src="/assets/logo-theme.png" alt="Союз Мьюзик" width="112" height="112">
     </a>
     <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav">Меню</button>
     <nav class="main-nav" id="main-nav" aria-label="Основная навигация">
       <a class="active" href="#catalog">Каталог</a>
-      <a href="#new-carousel">Новинки</a>
+      <a href="#news">Новости</a>
+      <a href="/articles.html">Музыкальные статьи</a>
       <a href="#about">О нас</a>
+    </nav>
+    <nav class="marketplace-header" aria-label="Наши маркетплейсы">
+      <span class="marketplace-header-label">Мы на маркетплейсах</span>
+      <a class="marketplace-brand marketplace-ozon" href="https://www.ozon.ru/seller/soyuz-myuzik/" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Ozon">Ozon</a>
+      <a class="marketplace-brand marketplace-wb" href="https://www.wildberries.ru/seller/215699" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Wildberries">Wildberries</a>
+      <a class="marketplace-brand marketplace-yandex" href="https://market.yandex.ru/business--soyuz-music/53021069?generalContext=t%3DshopInShop%3Bi%3D1%3Bbi%3D53021069%3B&amp;rs=eJwzkv3EKMLBKLDwEKsEg0bPUVaNjUDceJx1L1PA5zv2AI9dCqM%2C&amp;searchContext=sins_ctx" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Яндекс Маркете"><span class="marketplace-yandex-mark" aria-hidden="true">Я</span><span>Маркет</span></a>
+      <a class="marketplace-brand marketplace-avito" href="https://www.avito.ru/brands/i370510501/all?gdlkerfdnwq=101&amp;shopId=4715432&amp;page_from=from_item_card&amp;iid=8098571438&amp;sellerId=dd4b4c60cf8e635bc5fa0ec02de6d505" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC на Авито">Avito</a>
     </nav>
     <form class="header-search" id="search-form" role="search">
       <span class="sr-only">Поиск по каталогу</span>
@@ -92,6 +102,10 @@
       </div>
     </section>
 
+    <section class="editorial-section" id="news" aria-labelledby="news-title">
+      <div class="editorial-heading"><div><h2 id="news-title">Новости</h2></div><a href="news.html">Все новости ↗</a></div>
+      <div class="editorial-grid" id="editorial-home-news" aria-live="polite"></div>
+    </section>
     <section class="featured-carousel" id="new-carousel" aria-labelledby="featured-carousel-title" hidden>
       <div class="featured-head">
         <div>

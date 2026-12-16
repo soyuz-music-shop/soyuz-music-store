@@ -71,3 +71,19 @@ def privacy_page():
 @app.get('/consent.html')
 def consent_page():
     return FileResponse(STOREFRONT / 'consent.html', media_type='text/html', headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'", 'X-Content-Type-Options': 'nosniff'})
+
+from app.editorial import public_feed, public_image
+
+app.get('/api/v1/editorial')(public_feed)
+app.get('/api/v1/editorial/images/{name}')(public_image)
+
+def editorial_page(name):
+    def page():
+        return FileResponse(STOREFRONT / name, media_type='text/html', headers={
+            'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+            'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+            'X-Content-Type-Options':'nosniff'})
+    return page
+
+for filename in ('news.html','articles.html','publication.html'):
+    app.add_api_route('/'+filename, editorial_page(filename), methods=['GET'], name=filename)
