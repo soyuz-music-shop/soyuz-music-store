@@ -62,10 +62,12 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
     @app.post(prefix+'/register')
     async def register(req: Request):
         if not mail_enabled: return reply({'ok':False,'error':'unavailable'},503)
-        d=await payload(req,('email',)); email=normalize_email(d['email'])
+        d=await payload(req,('email','consent','version'))
+        if d['consent'] is not True or d['version']!=svc.CONSENT_VERSION: raise Rejected(400)
+        email=normalize_email(d['email'])
         await limit('register_ip','global',60,60); await limit('verify_email',email,3,900)
         def work():
-            with db.begin() as c: mail.enqueue(c,email,'verify_email')
+            with db.begin() as c: mail.enqueue(c,email,'verify_email',consent=True)
         await run_in_threadpool(work)
         return reply(GENERIC,202)
 
@@ -81,10 +83,10 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
 
     async def redeem(req,purpose):
         if not mail_enabled: return reply({'ok':False,'error':'unavailable'},503)
-        d=await payload(req,('token','password','name') if purpose=='verify_email' else ('token','password'))
+        d=await payload(req,('token','password','first_name','last_name') if purpose=='verify_email' else ('token','password'))
         validate_password(d['password']); await limit('redeem_ip','global',30,60)
         def work():
-            with db.begin() as c: return svc.redeem(c,d['token'],purpose,d['password'],d.get('name'),start_session=purpose=='verify_email')
+            with db.begin() as c: return svc.redeem(c,d['token'],purpose,d['password'],first_name=d.get('first_name'),last_name=d.get('last_name'),start_session=purpose=='verify_email')
         result=await run_in_threadpool(work)
         if not result: return reply({'ok':False,'error':'invalid_or_expired_link'},400)
         return session_reply(result) if purpose=='verify_email' else reply({'ok':True})
@@ -110,7 +112,7 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
     def me(req:Request):
         with db.begin() as c: s=svc.session(c,req.cookies.get(SESSION_COOKIE))
         if not s: return reply({'ok':False,'error':'unauthenticated'},401)
-        return reply({'ok':True,'account':{'id':str(s['id']),'email':s['email'],'name':s['display_name'],'phone':s['phone'],'phone_verified':s['phone_verified_at'] is not None}})
+        return reply({'ok':True,'account':{'id':str(s['id']),'email':s['email'],'name':s['display_name'],'first_name':s['first_name'],'last_name':s['last_name'],'phone':s['phone'],'phone_verified':s['phone_verified_at'] is not None}})
 
     @app.post(prefix+'/logout')
     async def logout(req:Request):
@@ -131,11 +133,11 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
 
     @app.post(prefix+'/profile')
     async def profile(req:Request):
-        d=await payload(req,('name','phone'))
+        d=await payload(req,('first_name','last_name','phone'))
         aid=await run_in_threadpool(authorized_id,req)
         await limit('profile_account',aid,30,900)
         def work():
-            with db.begin() as c: return svc.update_profile(c,req.cookies.get(SESSION_COOKIE),req.headers.get('x-csrf-token'),d['name'],d['phone'])
+            with db.begin() as c: return svc.update_profile(c,req.cookies.get(SESSION_COOKIE),req.headers.get('x-csrf-token'),d['first_name'],d['last_name'],d['phone'])
         if not await run_in_threadpool(work): raise Rejected(403)
         return reply({'ok':True})
 

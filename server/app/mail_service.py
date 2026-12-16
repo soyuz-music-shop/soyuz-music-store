@@ -29,11 +29,11 @@ class MailQueue:
         raw = hmac.new(self.keys[key_id], b'soyuz-mail-v1\0'+uuid.UUID(str(job_id)).bytes+b'\0'+purpose.encode('ascii'), hashlib.sha256).digest()
         return base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
 
-    def enqueue(self, c, email, purpose):
+    def enqueue(self, c, email, purpose, *, consent=False):
         job = uuid.uuid4()
         raw = self.token(job,purpose,self.active_key)
         if purpose == 'verify_email':
-            issued = svc.register(c,email,raw)
+            issued = svc.register(c,email,raw,consent=consent)
         elif purpose == 'reset_password':
             issued = svc.request_reset(c,email,raw)
         else:

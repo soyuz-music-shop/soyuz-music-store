@@ -2,6 +2,23 @@
 Not mounted in the live API. Never log passwords, tokens or email addresses.
 """
 import uuid
+import hashlib
+from pathlib import Path
+
+CONSENT_VERSION = 'registration-v1'
+CONSENT_SHA = hashlib.sha256(Path(__file__).with_name('storefront').joinpath('consent.html').read_bytes()).hexdigest()
+
+def consent_id(raw):
+    # Bind evidence to one registration link without storing its bearer token.
+    return uuid.uuid5(uuid.NAMESPACE_URL, 'soyuz:registration:' + raw)
+
+def profile_names(first, last):
+    for value in (first,last):
+        if not isinstance(value,str) or not 1 <= len(value.strip()) <= 100 or any(ord(ch)<32 or 0xd800<=ord(ch)<=0xdfff for ch in value):
+            raise ValueError('name')
+    first,last=first.strip(),last.strip()
+    return dict(first=first,last=last,name=(first+' '+last)[:80].rstrip())
+
 from sqlalchemy import text
 from app.auth_security import (normalize_email, validate_password, hash_password, verify_password,
                            new_token, token_digest, csrf_matches, rate_bucket, ACTION_TTL, session_ttl)
@@ -35,20 +52,26 @@ def issue(c, a, purpose, raw=None):
     return raw
 
 
-def register(c,email,raw=None):
+def register(c,email,raw=None,*,consent=False):
+    if consent is not True: raise ValueError('consent')
     # Mailbox ownership precedes setting the password, preventing pre-registration hijack.
     email=normalize_email(email)
     run(c, '''INSERT INTO store.customer_accounts(id,email,display_name,password_hash)
         VALUES (:id,:email,'Pending',:h) ON CONFLICT(email) DO NOTHING''',id=uuid.uuid4(),email=email,h='$argon2id$pending-no-login')
     a=account(c,email)
-    return issue(c,a,'verify_email',raw) if a and not a['email_verified_at'] and not a['disabled_at'] else None
+    if not a or a['email_verified_at'] or a['disabled_at']: return None
+    raw=issue(c,a,'verify_email',raw)
+    run(c,'''INSERT INTO store.customer_registration_consents
+        (id,account_id,document_version,document_sha256) VALUES (:id,:aid,:version,:sha)''',
+        id=consent_id(raw),aid=a['id'],version=CONSENT_VERSION,sha=CONSENT_SHA)
+    return raw
 
 
-def redeem(c,raw,purpose,password,display_name=None, *, start_session=False):
+def redeem(c,raw,purpose,password, *, first_name=None,last_name=None,start_session=False):
     if start_session and purpose!='verify_email': raise ValueError('session purpose')
     validate_password(password)
     if purpose not in ('verify_email','reset_password'): raise ValueError('purpose')
-    if purpose=='verify_email' and (not isinstance(display_name,str) or not 1<=len(display_name.strip())<=80): raise ValueError('name')
+    if purpose=='verify_email': names=profile_names(first_name,last_name)
     try: d=token_digest(raw)
     except ValueError: return False
     candidate=run(c,'SELECT account_id FROM store.customer_action_tokens WHERE token_digest=:d AND purpose=:p',d=d,p=purpose).scalar_one_or_none()
@@ -58,12 +81,15 @@ def redeem(c,raw,purpose,password,display_name=None, *, start_session=False):
     t=run(c,'''SELECT 1 FROM store.customer_action_tokens WHERE token_digest=:d AND account_id=:id AND purpose=:p AND target_email=:email
        AND expires_at>clock_timestamp() AND consumed_at IS NULL AND revoked_at IS NULL FOR UPDATE''',d=d,id=a['id'],p=purpose,email=a['email']).scalar_one_or_none()
     if not t: return False
+    if purpose=='verify_email' and not run(c,'''SELECT 1 FROM store.customer_registration_consents
+        WHERE id=:id AND account_id=:aid AND document_version=:version''',
+        id=consent_id(raw),aid=a['id'],version=CONSENT_VERSION).scalar_one_or_none(): return False
     h=hash_password(password)
     changed=run(c,'''UPDATE store.customer_action_tokens SET consumed_at=clock_timestamp() WHERE token_digest=:d AND expires_at>clock_timestamp()
        AND consumed_at IS NULL AND revoked_at IS NULL RETURNING token_digest''',d=d).scalar_one_or_none()
     if not changed: return False
     if purpose=='verify_email':
-        run(c,'''UPDATE store.customer_accounts SET password_hash=:h,display_name=:name,email_verified_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=:id''',h=h,name=display_name.strip(),id=a['id'])
+        run(c,'''UPDATE store.customer_accounts SET password_hash=:h,display_name=:name,first_name=:first,last_name=:last,email_verified_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=:id''',h=h,**names,id=a['id'])
     else:
         run(c,'UPDATE store.customer_accounts SET password_hash=:h,updated_at=clock_timestamp() WHERE id=:id',h=h,id=a['id'])
     run(c,'UPDATE store.customer_action_tokens SET revoked_at=clock_timestamp() WHERE account_id=:id AND consumed_at IS NULL AND revoked_at IS NULL',id=a['id'])
@@ -95,7 +121,7 @@ def issue_session(c,aid,remember):
 def session(c,raw):
     try: d=token_digest(raw)
     except ValueError: return None
-    return run(c,'''SELECT a.id,a.email,a.display_name,a.phone,a.phone_verified_at,s.csrf_digest,s.token_digest FROM store.customer_sessions s
+    return run(c,'''SELECT a.id,a.email,a.display_name,a.first_name,a.last_name,a.phone,a.phone_verified_at,s.csrf_digest,s.token_digest FROM store.customer_sessions s
         JOIN store.customer_accounts a ON a.id=s.account_id WHERE s.token_digest=:d AND s.revoked_at IS NULL
         AND s.expires_at>clock_timestamp() AND a.disabled_at IS NULL AND a.email_verified_at IS NOT NULL''',d=d).mappings().one_or_none()
 
@@ -117,15 +143,15 @@ def locked_session(c, raw, csrf):
     return a
 
 
-def update_profile(c,raw,csrf,name,phone):
+def update_profile(c,raw,csrf,first,last,phone):
     import re
-    if not isinstance(name,str) or not 1<=len(name.strip())<=80 or any(ord(ch)<32 for ch in name): raise ValueError('name')
+    names=profile_names(first,last)
     if phone is not None and (not isinstance(phone,str) or not re.fullmatch(r'\+[1-9][0-9]{7,14}',phone)): raise ValueError('phone')
     a=locked_session(c,raw,csrf)
     if not a: return False
-    run(c,'''UPDATE store.customer_accounts SET display_name=:name,phone=:phone,
+    run(c,'''UPDATE store.customer_accounts SET display_name=:name,first_name=:first,last_name=:last,phone=:phone,
         phone_verified_at=CASE WHEN phone IS NOT DISTINCT FROM CAST(:phone AS text) THEN phone_verified_at ELSE NULL END,
-        updated_at=clock_timestamp() WHERE id=:id''',name=name.strip(),phone=phone,id=a['id'])
+        updated_at=clock_timestamp() WHERE id=:id''',**names,phone=phone,id=a['id'])
     return True
 
 
