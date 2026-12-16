@@ -1,6 +1,6 @@
 """M422 management candidate; caller holds authenticated admin transaction."""
 import uuid
-from app.auth_security import normalize_email, hash_password, verify_password
+from app.auth_security import normalize_email, hash_admin_password as hash_password, verify_password
 from app.admin_customers import customers, detail
 from app.catalog import read_catalog
 

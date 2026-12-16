@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 from app.admin_policy import client_ip, allowed, networks, totp_step, unseal, seal, recovery_digest
 from app.admin_qr import enrollment_qr
 from app import admin_management as management
-from app.auth_security import normalize_email, verify_password, hash_password, new_token, token_digest, csrf_matches, AuthBusy
+from app.auth_security import normalize_email, verify_password, hash_admin_password as hash_password, new_token, token_digest, csrf_matches, AuthBusy
 
 COOKIE='__Host-soyuz-admin-session'
 ORIGIN='https://shop.soyuz-music.ru'
@@ -201,6 +201,21 @@ def create_app(dsn,key,rate_key,trusted):
         p=await payload(r,131072)
         try:
             op=p.get('op')
+            if op in ('vk_status','vk_stage'):
+                from app import admin_vk
+                writing=op=='vk_stage'
+                limit(op,r.state.admin_ip,8 if writing else 90)
+                with db() as c:
+                    ss=secure_session(r,c,writing)
+                    require(ss['role']=='owner')
+                    if writing:
+                        try:revision=admin_vk.stage(c,key,p)
+                        except ValueError:raise Denied(400,'invalid_request')
+                        require(revision is not None,409,'revision_conflict')
+                        audit(c,ss['account_id'],'vk_token_staged',revision)
+                    else:require(set(p)=={'op'},400,'invalid_request')
+                    result=admin_vk.status(c)
+                return response(result)
             if op=='admin_change_password':
                 require(set(p)=={'op','old_password','password','code'},400,'invalid_request');limit('admin_password',r.state.admin_ip,8)
                 with db() as c:

@@ -1,7 +1,7 @@
 """Privileged operator primitive. Never called by HTTP. Caller owns transaction and secure delivery."""
 import secrets,uuid
 from app.admin_policy import seal,totp_step,recovery_digest
-from app.auth_security import normalize_email,hash_password
+from app.auth_security import normalize_email,hash_admin_password as hash_password
 
 def provision_owner(c,key,email,password,secret,code):
     if len(key)!=32 or len(secret)!=20: raise ValueError('invalid enrollment')

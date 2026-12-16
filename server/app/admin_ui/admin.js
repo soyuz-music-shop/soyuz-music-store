@@ -1,4 +1,5 @@
 'use strict';
+let vkRevision=null,vkSeq=0;
 const q=s=>document.querySelector(s);let identity=null;let csrf='',policy=null,busy=false,factorLogin=false,enrollmentTimer=null;
 function uiConfirm(message){return new Promise(resolve=>{const d=q('#admin-confirm-dialog');if(d.open){resolve(false);return;}q('#admin-confirm-message').textContent=message;d.returnValue='cancel';d.addEventListener('close',()=>resolve(d.returnValue==='accept'),{once:true});d.showModal();});}
 const status=s=>{q('#status').textContent=s;};
@@ -36,10 +37,10 @@ function el(tag,text,cls){const node=document.createElement(tag);if(text!==undef
 function price(v){return v===null||v===undefined?'Нет цены':rub.format(v/100);}
 function photo(url,alt){try{let src;if(typeof url==='string'&&/^\/api\/v1\/catalog\/content-media\/[a-f0-9]{64}$/.test(url))src='/api/v1/admin/session?content_media='+url.split('/').pop();else{const u=new URL(url);if(u.origin!=='https://ir.ozone.ru')throw Error();src=u.href;}const img=el('img');img.src=src;img.alt=alt;img.loading='lazy';img.referrerPolicy='no-referrer';return img;}catch{return el('span','Нет фото','photo-placeholder');}}
 async function readView(name,p={}){return api('session?'+new URLSearchParams({view:name,...p}).toString());}
-function resetWorkspace(){clearShadowToken();identity=null;clearManagement();workspaceOpen=false;requestSeq++;q('#content-editor').replaceChildren();q('#content-status').textContent='';clearReports();q('#overview-data').replaceChildren();q('#overview-meta').textContent='';q('#catalog-rows').replaceChildren();q('#catalog-status').textContent='';q('#detail-body').replaceChildren();if(q('#product-detail').open)q('#product-detail').close();}
+function resetWorkspace(){clearVk();clearShadowToken();identity=null;clearManagement();workspaceOpen=false;requestSeq++;q('#content-editor').replaceChildren();q('#content-status').textContent='';clearReports();q('#overview-data').replaceChildren();q('#overview-meta').textContent='';q('#catalog-rows').replaceChildren();q('#catalog-status').textContent='';q('#detail-body').replaceChildren();if(q('#product-detail').open)q('#product-detail').close();}
 function valid(seq,view){return workspaceOpen&&seq===requestSeq&&viewNow===view;}
 function viewError(e,seq,view,target){if(!valid(seq,view))return;if(e.message==='unauthenticated'||e.message==='forbidden'){csrf='';show(false);status('Сессия или доступ недоступны. Войдите снова.');return;}target.textContent='Не удалось загрузить данные: '+e.message;}
-function selectView(view){if(!canView(view))return;clearShadowToken();clearManagement();requestSeq++;viewNow=view;for(const name of ['overview','catalog','content','reports','customers','admins','integrations','security','password'])q('#view-'+name).hidden=name!==view;document.querySelectorAll('[data-view]').forEach(b=>{if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(view==='overview')loadOverview();if(view==='reports'){clearReports();void loadReports();}if(view==='content')loadContent();if(view==='customers')loadCustomers();if(view==='admins')loadAdmins();if(view==='integrations')void loadShadowToken();if(view==='catalog'){pageOffset=0;activeFilters=Object.fromEntries(new FormData(q('#catalog-form')));loadCatalog();}}
+function selectView(view){if(!canView(view))return;clearVk();clearShadowToken();clearManagement();requestSeq++;viewNow=view;for(const name of ['overview','catalog','content','reports','customers','admins','integrations','security','password'])q('#view-'+name).hidden=name!==view;document.querySelectorAll('[data-view]').forEach(b=>{if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});if(view==='overview')loadOverview();if(view==='reports'){clearReports();void loadReports();}if(view==='content')loadContent();if(view==='customers')loadCustomers();if(view==='admins')loadAdmins();if(view==='integrations'){void loadVk();void loadShadowToken();}if(view==='catalog'){pageOffset=0;activeFilters=Object.fromEntries(new FormData(q('#catalog-form')));loadCatalog();}}
 async function loadOverview(){const seq=++requestSeq;const box=q('#overview-data'),meta=q('#overview-meta');box.replaceChildren();meta.textContent='Загрузка…';try{const d=await readView('overview');if(!valid(seq,'overview'))return;for(const [label,key] of [['Всего товаров','total'],['В наличии','in_stock'],['Нет в наличии','out_of_stock'],['Наличие уточняется','stock_unknown'],['С ценой','priced'],['Без цены','unpriced']]){const card=el('article');card.append(el('span',label),el('strong',num.format(d[key])));box.append(card);}meta.textContent='Импорт каталога: '+(d.imported_at?new Date(d.imported_at).toLocaleString('ru-RU'):'нет данных')+' · Остатки на '+(d.newest_stock_as_of?new Date(d.newest_stock_as_of).toLocaleString('ru-RU'):'нет данных');}catch(e){viewError(e,seq,'overview',meta);}}
 async function loadCatalog(){const seq=++requestSeq;const rows=q('#catalog-rows'),msg=q('#catalog-status');rows.replaceChildren();msg.textContent='Загрузка…';q('#prev-page').disabled=q('#next-page').disabled=true;try{const d=await readView('catalog',{...activeFilters,offset:String(pageOffset),limit:'48'});if(!valid(seq,'catalog'))return;msg.textContent=d.total?'Показано '+(d.items.length?d.offset+1:0)+'–'+(d.offset+d.items.length)+' из '+num.format(d.total):'Ничего не найдено';for(const v of d.items){const row=el('article',undefined,'product-row'),title=el('div');title.append(el('h3',v.name),el('p',[v.ean,v.media,v.edition].filter(Boolean).join(' · ')));const button=el('button','Просмотр');button.type='button';button.onclick=()=>loadDetail(v.ean);const edit=el('button','Редактировать');edit.type='button';edit.onclick=()=>openEditor(v.ean);const actions=el('div',undefined,'edit-actions');actions.append(button,edit);if(v.hidden)title.append(el('p','Скрыт','muted'));row.append(photo(v.image,v.name),title,el('strong',price(v.price_minor),'price'),el('span','Остаток: '+(v.quantity===null?'уточняется':num.format(v.quantity)),'qty'),actions);rows.append(row);}nextOffset=d.next_offset;q('#prev-page').disabled=pageOffset===0;q('#next-page').disabled=nextOffset===null;}catch(e){viewError(e,seq,'catalog',msg);}}
 async function loadDetail(ean){const seq=++requestSeq,body=q('#detail-body'),dialog=q('#product-detail');body.replaceChildren(el('p','Загрузка…'));if(!dialog.open)dialog.showModal();try{const v=await readView('item',{ean});if(!valid(seq,'catalog')||!dialog.open)return;body.replaceChildren(el('h3',v.name));const photos=el('div',undefined,'detail-photos');for(const url of [...new Set([v.image,...(v.images||[])].filter(Boolean))].slice(0,30))photos.append(photo(url,v.name));body.append(photos);const grid=el('dl',undefined,'detail-grid');for(const [label,value] of [['EAN',v.ean],['Артист',v.artist],['Формат',v.media],['Издание',v.edition],['Цена (Avito XML)',price(v.price_minor)],['Остаток (shared)',v.quantity??'Наличие уточняется'],['Дата остатка',v.stock_as_of],['Жанр',v.genre],['Издатель',v.publisher],['Страна',v.country],['Год',v.year],['Номер каталога',v.catalog_number],['Упаковка',v.packaging],['Цвет винила',v.vinyl_color],['Вес, г',v.weight_g]])grid.append(el('dt',label),el('dd',value??'—'));body.append(grid,el('h3','Описание'),el('p',v.description||'Нет описания','detail-description'));}catch(e){viewError(e,seq,'catalog',body);}}
@@ -145,3 +146,40 @@ function mountOrderStats(parent,id,active){
   async function load(){const seq=++serial;out.replaceChildren();msg.textContent='Загрузка…';try{const p={op:id?'customer_order_statistics':'order_statistics',...Object.fromEntries(new FormData(form))};if(id)p.id=id;const d=await api('session',p);if(seq!==serial||!active()||!parent.isConnected)return;const grid=el('dl',undefined,'detail-grid');for(const [label,v] of [['Всего',d.total],...Object.entries(ORDER_STAT_LABELS).map(([k,t])=>[t,d.by_state[k]])])grid.append(el('dt',label),el('dd',`${num.format(v.orders)} заказов · ${num.format(v.units)} ед. · ${orderMoney(v.amount_minor)}`));out.append(grid,el('p','Ожидают отмены: '+num.format(d.pending_cancel_requests)),el('p','Оплаты, выкупы, фактические возвраты и денежные возмещения: нет данных (A7–A8).','muted'));msg.textContent='Данные получены';}catch(e){if(seq!==serial||!active()||!parent.isConnected)return;msg.textContent=e.message==='period_too_large'?'Слишком много заказов. Укажите меньший период.':'Не удалось получить статистику: '+e.message;}}
   form.onsubmit=e=>{e.preventDefault();void load();};void load();
 }
+
+function clearVk(){
+ vkSeq++;vkRevision=null;q('#vk-token').value='';q('#vk-save').disabled=true;q('#vk-status').textContent='';
+}
+function renderVk(d){
+ vkRevision=d.revision;
+ const labels={checking:'Идёт проверка нового токена.',ok:'Синхронизация прошла успешно.',retry:'Повторим проверку при следующем обновлении.',failed:'Ошибка синхронизации.',rejected:'Новый токен отклонён.'};
+ const last=d.last_success?' Последнее обновление '+new Date(d.last_success).toLocaleString('ru-RU')+'.':'';
+ q('#vk-status').textContent=(d.configured?'Токен подключён. ':'Токен не подключён. ')+(labels[d.result]||'')+last;
+ q('#vk-save').disabled=false;
+}
+async function loadVk(){
+ const seq=requestSeq,sub=++vkSeq;
+ q('#vk-save').disabled=true;
+ try{
+  const d=await api('session',{op:'vk_status'});
+  if(valid(seq,'integrations')&&sub===vkSeq)renderVk(d);
+ }catch(e){if(sub===vkSeq)viewError(e,seq,'integrations',q('#vk-status'));}
+}
+q('#vk-refresh').onclick=()=>void loadVk();
+q('#vk-save').onclick=()=>act(async()=>{
+ const seq=requestSeq,sub=vkSeq,revision=vkRevision,input=q('#vk-token');
+ if(!revision||!valid(seq,'integrations'))return;
+ if(!/^[!-~]{12,4096}$/.test(input.value)){q('#vk-status').textContent='Проверьте токен. Пробелов быть не должно.';return;}
+ if(!await uiConfirm('Проверить доступ к обеим группам и сохранить токен после успешного обновления?')||!valid(seq,'integrations')||sub!==vkSeq)return;
+ const token=input.value;input.value='';q('#vk-save').disabled=true;q('#vk-refresh').disabled=true;
+ try{
+  const d=await api('session',{op:'vk_stage',revision,token});
+  if(valid(seq,'integrations')&&sub===vkSeq)renderVk(d);
+ }catch(e){
+  if(valid(seq,'integrations')&&sub===vkSeq){
+   q('#vk-status').textContent=e.message==='fresh_auth_required'?'Подтвердите личность в разделе «Безопасность».':'Не удалось сохранить токен. Обновите статус.';
+   if(e.message==='unauthenticated')throw e;
+  }
+ }finally{q('#vk-refresh').disabled=false;}
+});
+window.addEventListener('pagehide',clearVk);

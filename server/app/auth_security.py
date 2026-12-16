@@ -99,3 +99,9 @@ def session_ttl(remember):
 
 def cookie_options(remember):
     return {'secure': True, 'httponly': True, 'samesite': 'lax', 'path': '/', 'max_age': 30*24*60*60 if remember is True else None}
+
+
+def hash_admin_password(password):
+    if not isinstance(password,str) or len(password)<12:
+        raise ValueError('invalid admin password')
+    return hash_password(password)
