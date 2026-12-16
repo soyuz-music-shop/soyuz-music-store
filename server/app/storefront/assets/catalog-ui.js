@@ -24,7 +24,7 @@ import {mountBasketUI} from './basket-ui.js?v=423a-orders';
   }
   let sequence=0, controller, next=null, busy=false, detailSeq=0;
   let ids=new Set(), activeQuery='', activeArtist='', artistExact=false, artistTimer;
-  const status = text => $('#catalog-snapshot').textContent=text;
+  const status = text => { const el=$('#catalog-snapshot'); el.textContent=text; el.hidden=!text; };
   function params(offset){
     const p={q:activeQuery,artist:activeArtist,artist_exact:artistExact,category:$('input[name=category]:checked').value,
       edition:$('input[name=edition]:checked').value,in_stock:$('#stock-only').checked,sort:$('#sort-select').value,limit:48,offset};
@@ -353,7 +353,7 @@ function displayName(x){
       range.value=unrestricted?range.max:String(Math.min(oldValue,Number(range.max)));
       range.dispatchEvent(new Event('input'));
     }
-    const date=new Date(s.imported_at);status('Каталог и цены по импорту '+(Number.isNaN(date.getTime())?'(дата не определена)':date.toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' МСК')+'. Наличие: shared. Продажи отключены.');}).catch(()=>status('Статистика импорта недоступна. Продажи отключены.'));
+    status('');}).catch(()=>status('Статистика каталога недоступна.'));
   load();
   const linkedEan=new URLSearchParams(window.location.search).get('ean');
   if(linkedEan && /^[0-9A-Za-z_-]{1,80}$/.test(linkedEan))openDetail(linkedEan);

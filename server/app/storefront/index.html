@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f3ed" id="theme-color">
-  <meta name="description" content="Союз Мьюзик — винил, CD, кассеты и книги Предварительный просмотр каталога.">
+  <meta name="description" content="Союз Мьюзик — винил, CD, кассеты и книги.">
   <title>Союз Мьюзик — музыка, которую хочется держать в руках</title>
   <link rel="icon" type="image/png" sizes="600x600" href="/assets/logo.png">
   <link rel="apple-touch-icon" href="/assets/logo.png">
@@ -21,7 +21,7 @@
   
   <link rel="stylesheet" href="/assets/preview.css?v=335">
   <script src="/assets/preview.js?v=335" defer></script>
-  <script type="module" src="/assets/catalog-ui.js?v=426-stock-delta-r5"></script>
+  <script type="module" src="/assets/catalog-ui.js?v=426-store-ui-r6"></script>
   <script src="/assets/account-entry.js?v=423a-orders" defer></script>
 <link rel="stylesheet" href="/assets/legal.css?v=1">
 <script src="/assets/legal.js?v=1" defer></script>
@@ -69,7 +69,7 @@
 
   <main>
     <div class="basket-notice" id="basket-notice" role="status" hidden><span id="basket-message"></span> <button type="button" id="basket-retry">Обновить корзину</button></div>
-    <div class="store-preview" role="status">Предварительный просмотр магазина. Цены и наличие по последнему импорту; заказы и оплата отключены.</div>
+    
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <p class="eyebrow">Официальный интернет-магазин музыкального лейбла Soyuz Music</p>
@@ -150,7 +150,7 @@
         </div>
       </div>
 
-      <p class="catalog-snapshot" id="catalog-snapshot" role="status">Данные последнего импорта. Покупки отключены.</p>
+      <p class="catalog-snapshot" id="catalog-snapshot" role="status" hidden></p>
       <div class="catalog-layout">
         <aside class="filters" id="filters" aria-label="Фильтры каталога">
           <button class="filter-reset-button" type="button" data-reset-filters>Очистить фильтры</button>
@@ -206,11 +206,11 @@
   <footer class="store-legal-footer">
   <div class="store-legal-brand"><a href="/" aria-label="Союз Мьюзик — на главную"><img class="site-logo" src="/assets/logo-theme.png" alt="Союз Мьюзик" width="72" height="72"></a><div><p>© <span id="year" data-legal-year>2026</span> ООО «СОЮЗ МЬЮЗИК»</p><p>ИНН 7709730433 · КПП 770901001</p><p>ОГРН 5077746319833</p></div></div>
   <div class="store-legal-contacts"><p>Юридический адрес: 109004, г. Москва, вн. тер. г. муниципальный округ Таганский, ул. Земляной Вал, д. 64, стр. 2</p><p><a href="mailto:shop@soyuz-music.ru">shop@soyuz-music.ru</a> · <a href="tel:+79646359181">+7 (964) 635-91-81</a></p></div>
-  <div class="store-legal-links"><a href="/offer.html" target="_blank" rel="noopener noreferrer">Публичная оферта <span aria-hidden="true">↗</span><span class="sr-only"> (откроется в новой вкладке)</span></a><p>Оплата и доставка пока не подключены.</p></div>
+  <div class="store-legal-links"><a href="/offer.html" target="_blank" rel="noopener noreferrer">Публичная оферта <span aria-hidden="true">↗</span><span class="sr-only"> (откроется в новой вкладке)</span></a></div>
 </footer>
 
 
-<dialog class="cart-dialog" id="cart-dialog" aria-labelledby="cart-title"><div class="dialog-head"><div><p class="eyebrow">Ваш заказ</p><h2 id="cart-title">Корзина</h2></div><button class="close-button" id="cart-close" type="button" aria-label="Закрыть корзину">×</button></div><div id="cart-items" aria-live="polite"></div><div class="cart-total"><span>Итого</span><strong id="cart-total">—</strong></div><button class="primary-button checkout-button" id="checkout-button" type="button" disabled>Оформить заказ</button><p class="dialog-note">Продажи пока отключены. Корзина не резервирует товар. Наличие подтверждается при оформлении. Оплата и доставка еще не подключены.</p></dialog>
+<dialog class="cart-dialog" id="cart-dialog" aria-labelledby="cart-title"><div class="dialog-head"><div><p class="eyebrow">Ваш заказ</p><h2 id="cart-title">Корзина</h2></div><button class="close-button" id="cart-close" type="button" aria-label="Закрыть корзину">×</button></div><div id="cart-items" aria-live="polite"></div><div class="cart-total"><span>Итого</span><strong id="cart-total">—</strong></div><button class="primary-button checkout-button" id="checkout-button" type="button" disabled>Оформить заказ</button></dialog>
 <dialog class="product-dialog" id="product-dialog" aria-label="Карточка товара"><button class="close-button product-close" id="detail-close" type="button" aria-label="Закрыть карточку">×</button><div id="product-detail"></div></dialog>
 <dialog class="notification-dialog" id="notification-dialog" aria-labelledby="notification-title"><div class="dialog-head"><h2 id="notification-title">Уведомления</h2><button class="close-button" id="notification-close" type="button" aria-label="Закрыть уведомления">×</button></div><p id="notification-dialog-status" role="status" aria-live="polite"></p><div class="notification-list" id="notification-list"></div><button class="account-home-button" id="notification-more" type="button" hidden>Еще уведомления</button><a class="account-back-link" href="/account.html">Личный кабинет</a></dialog><div class="basket-notice" id="notification-message" role="status" aria-live="polite"></div><dialog class="notification-dialog profile-preferences-dialog" id="profile-preferences-dialog" aria-labelledby="profile-preferences-title"><div class="dialog-head"><h2 id="profile-preferences-title">Настройки</h2><button class="close-button" id="profile-preferences-close" type="button" aria-label="Закрыть">×</button></div><p id="profile-preferences-status" role="status" aria-live="polite"></p><section id="notification-preferences" hidden><section class="auth-waitlist" id="profile-waitlist" hidden><div class="auth-waitlist-head"><h2>Мой лист ожидания</h2><span id="waitlist-count">0</span></div><div class="auth-waitlist-list" id="waitlist-list"></div></section><section class="auth-newsletter" id="profile-subscriptions" hidden><h2>Анонсы новинок</h2><form id="newsletter-form"><label class="newsletter-switch"><input id="newsletter-enabled" type="checkbox"> Получать письма о новинках</label><label>Какие новинки<span class="newsletter-select-wrap"><select id="newsletter-scope"><option value="all">Все новинки</option><option value="import">Только импортные издания</option><option value="russian">Только российские издания</option><option value="artist">Только выбранный исполнитель</option></select></span></label><label class="newsletter-artist-field" id="newsletter-artist-field" hidden>Исполнитель<input id="newsletter-artist" type="search" list="newsletter-artists" autocomplete="off"><datalist id="newsletter-artists"></datalist></label><p>Настройки сохраняются. Отправка писем пока отключена.</p><button class="primary-button newsletter-save" type="submit">Сохранить подписку</button></form></section></section><button class="account-home-button" id="notification-refresh" type="button">Обновить данные</button></dialog></body>
 </html>
