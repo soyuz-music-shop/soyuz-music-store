@@ -10,7 +10,8 @@
   box.className = 'cookie-notice';
   box.setAttribute('aria-labelledby','cookie-title');
   box.innerHTML = '<div><strong id="cookie-title">Файлы cookie</strong><p>Для входа и корзины нужны cookie и хранилище браузера. С вашего разрешения мы также запомним выбранную тему. <a href="/privacy.html#cookies" target="_blank" rel="noopener noreferrer">Подробнее</a></p></div><div class="cookie-actions"><button type="button" value="essential">Только необходимые</button><button type="button" value="all">Принять все</button></div>';
-  box.hidden = !window.storeChoice();
+  const syncChoice = () => { box.hidden = Boolean(window.storeChoice()); };
+  syncChoice();
   document.body.append(box);
   const settings = document.querySelector('[data-cookie-settings]');
   settings.addEventListener('click', () => {
@@ -28,7 +29,8 @@
     box.hidden = true;
     if (settings.getBoundingClientRect().top < innerHeight) settings.focus({preventScroll:true});
   });
+  window.addEventListener('pageshow', syncChoice);
   window.addEventListener('storage',e=>{
-    if(e.key==='soyuz-cookie-v1'||e.key===null) box.hidden=!window.storeChoice();
+    if(e.key==='soyuz-cookie-v1'||e.key===null) syncChoice();
   });
 })();
