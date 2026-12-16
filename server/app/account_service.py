@@ -20,7 +20,7 @@ def profile_names(first, last):
     return dict(first=first,last=last,name=(first+' '+last)[:80].rstrip())
 
 from sqlalchemy import text
-from app.auth_security import (normalize_email, validate_password, hash_password, verify_password,
+from app.auth_security import (normalize_email, validate_password, validate_new_password, hash_password, verify_password,
                            new_token, token_digest, csrf_matches, rate_bucket, ACTION_TTL, session_ttl)
 
 
@@ -69,7 +69,7 @@ def register(c,email,raw=None,*,consent=False):
 
 def redeem(c,raw,purpose,password, *, first_name=None,last_name=None,start_session=False):
     if start_session and purpose!='verify_email': raise ValueError('session purpose')
-    validate_password(password)
+    validate_new_password(password)
     if purpose not in ('verify_email','reset_password'): raise ValueError('purpose')
     if purpose=='verify_email': names=profile_names(first_name,last_name)
     try: d=token_digest(raw)
@@ -156,7 +156,7 @@ def update_profile(c,raw,csrf,first,last,phone):
 
 
 def change_password(c,raw,csrf,old,new):
-    validate_password(old);validate_password(new)
+    validate_password(old);validate_new_password(new)
     a=locked_session(c,raw,csrf)
     if not a: return 'forbidden'
     if not verify_password(a['password_hash'],old): return 'invalid_credentials'

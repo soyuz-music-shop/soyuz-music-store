@@ -8,7 +8,7 @@ import threading
 from argon2 import PasswordHasher, Type, extract_parameters
 from argon2.exceptions import InvalidHashError, VerificationError
 
-PASSWORD_MIN = 12
+PASSWORD_MIN = 8
 PASSWORD_MAX = 128
 # Bound concurrent CPU/memory consumption; API must also rate-limit before hashing.
 _HASH_SLOTS = threading.BoundedSemaphore(2)
@@ -39,6 +39,16 @@ def validate_password(password):
     if not isinstance(password, str) or not PASSWORD_MIN <= len(password) <= PASSWORD_MAX or '\0' in password:
         raise ValueError('invalid password length')
     if len(password.encode('utf-8')) > 512: raise ValueError('invalid password length')
+    return password
+
+
+def validate_new_password(password):
+    """Enforce composition only when the customer sets a password."""
+    validate_password(password)
+    if not re.fullmatch(r'[!-~]+', password) or not all(
+        re.search(pattern, password) for pattern in ('[a-z]', '[A-Z]', '[0-9]')
+    ):
+        raise ValueError('invalid password composition')
     return password
 
 

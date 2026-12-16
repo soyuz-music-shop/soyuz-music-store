@@ -114,7 +114,7 @@
     }
     if (item.body) { const body = el('div','editorial-body'); appendLinkedText(body,item.body,true); container.append(body); }
     const source = safeSource(item.source_url);
-    if (source && item.external_only) { const link = el('a','editorial-source','Читать статью полностью во ВКонтакте ↗'); link.href = source; link.target = '_blank'; link.rel = 'noopener noreferrer'; container.append(link); }
+    if (source && item.external_only) { const link = el('a','editorial-source','Читать статью полностью во ВКонтакте'); link.href = source; link.target = '_blank'; link.rel = 'noopener noreferrer'; container.append(link); }
   }
   fetch('/api/v1/editorial',{cache:'no-store'}).then(response => { if (!response.ok) throw Error('Editorial feed unavailable'); return response.json(); }).then(data => {
     if (data.version !== 1 || !Array.isArray(data.news) || !Array.isArray(data.articles)) throw Error('Invalid editorial feed');

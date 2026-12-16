@@ -118,9 +118,8 @@ a { color: inherit; }
 h1 { margin: 0; font-size: clamp(44px, 4.2vw, 72px); line-height: .97; letter-spacing: -.055em; }
 h1 em { color: var(--gold); font-style: normal; }
 .hero-subtitle { font-size: clamp(18px, 1.7vw, 24px); color: var(--muted); margin: 20px 0 22px; }
-.primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 16px; min-width: 230px; padding: 14px 26px; border: 0; border-radius: 999px; text-decoration: none; color: white; font-weight: 800; background: linear-gradient(135deg, #9b6c0d, #c99c31); box-shadow: 0 12px 30px rgba(168, 120, 17, .24); cursor: pointer; }
+.primary-button { display: inline-flex; align-items: center; justify-content: center; min-width: 230px; padding: 14px 26px; border: 0; border-radius: 999px; text-decoration: none; color: white; font-weight: 800; background: linear-gradient(135deg, #9b6c0d, #c99c31); box-shadow: 0 12px 30px rgba(168, 120, 17, .24); cursor: pointer; }
 .primary-button:hover { transform: translateY(-2px); }
-.primary-button span { font-size: 22px; }
 .hero-points { position: relative; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 22px; padding-bottom: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .hero-points span::before { content: "✓"; color: var(--gold); margin-right: 7px; font-weight: 900; }
 .hero-art { position: relative; min-height: 420px; align-self: stretch; }

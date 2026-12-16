@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from app.auth_security import (AuthBusy, SESSION_COOKIE, cookie_options, normalize_email,
-                           validate_password, hash_password, new_token)
+                           validate_password, validate_new_password, hash_password, new_token)
 from app import account_service as svc
 
 CSRF_COOKIE = '__Host-soyuz-csrf'
@@ -84,7 +84,7 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
     async def redeem(req,purpose):
         if not mail_enabled: return reply({'ok':False,'error':'unavailable'},503)
         d=await payload(req,('token','password','first_name','last_name') if purpose=='verify_email' else ('token','password'))
-        validate_password(d['password']); await limit('redeem_ip','global',30,60)
+        validate_new_password(d['password']); await limit('redeem_ip','global',30,60)
         def work():
             with db.begin() as c: return svc.redeem(c,d['token'],purpose,d['password'],first_name=d.get('first_name'),last_name=d.get('last_name'),start_session=purpose=='verify_email')
         result=await run_in_threadpool(work)
@@ -145,7 +145,7 @@ def create_app(db, origin, rate_key, mail, *, prefix="/api/v1/account", mail_ena
     async def change_password(req:Request):
         d=await payload(req,('old_password','new_password'))
         aid=await run_in_threadpool(authorized_id,req)
-        validate_password(d['old_password']);validate_password(d['new_password'])
+        validate_password(d['old_password']);validate_new_password(d['new_password'])
         await limit('change_password_global','global',30,60)
         await limit('change_password_account',aid,5,900)
         def work():
