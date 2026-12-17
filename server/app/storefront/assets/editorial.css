@@ -161,3 +161,5 @@
 }
 @media(max-width:370px){.marketplace-site-header .account-button:has(.has-name) svg{display:none}}
 @media(max-width:560px){.editorial-header-main>nav:not(.marketplace-header){flex-wrap:wrap}}
+
+.marketplace-header{justify-content:safe center}

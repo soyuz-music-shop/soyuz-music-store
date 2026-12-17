@@ -14,18 +14,18 @@
   <link rel="preload" href="/assets/fonts/manrope-variable.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/assets/fonts/manrope.css?v=335">
   <script src="/assets/theme-init.js?v=profile-r1"></script>
-  <link rel="stylesheet" href="/assets/styles.css?v=op5">
+  <link rel="stylesheet" href="/assets/styles.css?v=ui17">
   
   
   
   
   <link rel="stylesheet" href="/assets/preview.css?v=335">
   <script src="/assets/preview.js?v=profile-r1" defer></script>
-  <script type="module" src="/assets/catalog-ui.js?v=426-store-ui-r6"></script>
+  <script type="module" src="/assets/catalog-ui.js?v=ui17"></script>
   <script src="/assets/account-entry.js?v=profile-r1" defer></script>
 <link rel="stylesheet" href="/assets/legal.css?v=profile-r1">
 <script src="/assets/legal.js?v=profile-r2" defer></script>
-<link rel="stylesheet" href="/assets/editorial.css?v=1">
+<link rel="stylesheet" href="/assets/editorial.css?v=ui17">
 <script src="/assets/editorial.js?v=op5" defer></script>
 </head>
 <body>
@@ -39,6 +39,8 @@
       <a href="#news">Новости</a>
       <a href="/articles.html">Музыкальные статьи</a>
       <a href="#about">О нас</a>
+      <a href="https://soyuz-music.ru/" target="_blank" rel="noopener noreferrer" aria-label="Официальный сайт лейбла Soyuz Music" title="Официальный сайт лейбла Soyuz Music">Лейбл</a>
+      <a href="https://t.me/shop_soyuz_music" target="_blank" rel="noopener noreferrer" aria-label="SOYUZ MUSIC в Telegram" title="Канал SOYUZ MUSIC в Telegram">Telegram</a>
     </nav>
     <nav class="marketplace-header" aria-label="Наши маркетплейсы">
       <span class="marketplace-header-label">Мы на маркетплейсах</span>
@@ -138,7 +140,7 @@
       </div>
       <div class="about-copy" id="about-copy"><p>Если коротко: мы любим музыку.</p>
 <p>Не по алгоритмам, не по трендам, а по-настоящему. И делаем всё, чтобы эта любовь жила в пластинках, дисках, кассетах и ваших полках.</p>
-<p>Уже более 25 лет СОЮЗ МЬЮЗИК – эксклюзивный представитель ведущих независимых западных рекорд-компаний на территории России и СНГ. Через наши руки прошли редкие тиражи, первые релизы культовых групп, эксклюзивы, которые люди искали годами. А ещё - десятки тысяч заказов, сотни благодарностей и бесконечно тёплая связь с теми, кто ценит музыку так же, как и мы.</p>
+<p>Компания <a class="about-label-link" href="https://soyuz-music.ru/" target="_blank" rel="noopener noreferrer" title="Официальный сайт лейбла Soyuz Music">СОЮЗ МЬЮЗИК</a> - крупнейший российский лейбл, работающий на музыкальном рынке с 2001 года. Мы – эксклюзивный представитель ведущих независимых западных рекорд-компаний на территории России и СНГ. Через наши руки прошли редкие тиражи, первые релизы культовых групп, эксклюзивы, которые люди искали годами. А ещё — десятки тысяч заказов, сотни благодарностей и бесконечно тёплая связь с теми, кто ценит музыку так же, как и мы.</p>
 <p>Если вам близко — оставайтесь с нами.<br>Будем собирать настоящую музыкальную коллекцию. <br>Вместе.</p>
 <p class="about-signature">С любовью к музыке,<br>команда Союз Мьюзик.</p></div>
     </section>
@@ -183,6 +185,12 @@
             <label><input type="radio" name="edition" value="all" checked> Все издания</label>
             <label><input type="radio" name="edition" value="import"> Импортное издание</label>
             <label><input type="radio" name="edition" value="russian"> Российское издание</label>
+          </div>
+          <div class="filter-group">
+            <h3><label for="label-filter" class="label-filter-heading">Лейбл</label></h3>
+            <select id="label-filter" class="label-filter">
+              <option value="">Все лейблы</option>
+            </select>
           </div>
           <div class="filter-group">
             <h3>Артист</h3>

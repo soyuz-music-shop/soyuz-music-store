@@ -26,7 +26,7 @@ import {mountBasketUI} from './basket-ui.js?v=423a-orders';
   let ids=new Set(), activeQuery='', activeArtist='', artistExact=false, artistTimer;
   const status = text => { const el=$('#catalog-snapshot'); el.textContent=text; el.hidden=!text; };
   function params(offset){
-    const p={q:activeQuery,artist:activeArtist,artist_exact:artistExact,category:$('input[name=category]:checked').value,
+    const p={q:activeQuery,label:labelFilter.value,artist:activeArtist,artist_exact:artistExact,category:$('input[name=category]:checked').value,
       edition:$('input[name=edition]:checked').value,in_stock:$('#stock-only').checked,sort:$('#sort-select').value,limit:48,offset};
     if(Number(range.value)<Number(range.max))p.max_price_minor=Number(range.value)*100;
     return p;
@@ -247,7 +247,22 @@ function displayName(x){
   });
   document.addEventListener('click',e=>{if(!e.target.closest('.artist-combobox'))showArtist(false);});
   $('.artist-combobox').addEventListener('focusout',e=>{if(!e.currentTarget.contains(e.relatedTarget))showArtist(false);});
+  const labelFilter=$('#label-filter');
+  async function loadLabels(){
+    try{
+      const data=await get('/labels');
+      const collator=new Intl.Collator('ru',{sensitivity:'base',numeric:true});
+      const names=data.items.map(x=>x.name).sort(collator.compare);
+      labelFilter.replaceChildren(new Option('Все лейблы',''),...names.map(n=>new Option(n,n)));
+    }catch{
+      labelFilter.replaceChildren(new Option('Не удалось загрузить лейблы',''));
+      labelFilter.addEventListener('focus',loadLabels,{once:true});
+    }
+  }
+  labelFilter.addEventListener('change',()=>load());
+  void loadLabels();
   function resetFilters(keepQuery=false){
+    labelFilter.value='';
     clearTimeout(artistTimer);artistInput.value='';activeArtist='';artistExact=false;showArtist(false);
     if(!keepQuery){$('#header-search').value='';activeQuery='';}
     $('input[name=category][value=all]').checked=true;
@@ -341,7 +356,15 @@ function displayName(x){
   function initContent(d){
     initFeatured(d.carousel);
     if(d.revision===0)return;
-    const a=d.about,title=$('#about-title'),copy=$('#about-copy');$('#about-eyebrow').textContent=a.eyebrow;title.textContent=a.title;title.style.whiteSpace='pre-line';title.style.fontSize=`clamp(28px,6vw,${a.heading_px}px)`;copy.replaceChildren();copy.style.fontSize=a.body_px+'px';for(const p of a.paragraphs){const n=make('p','',p);n.style.whiteSpace='pre-line';copy.append(n);}const signature=make('p','about-signature',a.signature);signature.style.whiteSpace='pre-line';copy.append(signature);
+    const a=d.about,title=$('#about-title'),copy=$('#about-copy');$('#about-eyebrow').textContent=a.eyebrow;title.textContent=a.title;title.style.whiteSpace='pre-line';title.style.fontSize=`clamp(28px,6vw,${a.heading_px}px)`;copy.replaceChildren();copy.style.fontSize=a.body_px+'px';for(const p of a.paragraphs){const n=make('p','',p);
+      const brand='СОЮЗ МЬЮЗИК',prefix='Компания '+brand;
+      if(p.startsWith(prefix)){
+        const link=make('a','about-label-link',brand);
+        link.href='https://soyuz-music.ru/';link.target='_blank';link.rel='noopener noreferrer';
+        link.title='Официальный сайт лейбла Soyuz Music';
+        n.replaceChildren('Компания ',link,p.slice(prefix.length));
+      }
+      n.style.whiteSpace='pre-line';copy.append(n);}const signature=make('p','about-signature',a.signature);signature.style.whiteSpace='pre-line';copy.append(signature);
     const banners=$('#content-banners');banners.replaceChildren();for(const b of d.banners){const row=make(b.ean?'button':'article','featured-item');if(b.ean){row.type='button';row.onclick=()=>openDetail(b.ean);}const img=make('img');img.src=b.image;img.alt='';img.loading='lazy';img.style.maxWidth='100%';img.style.maxHeight='280px';img.style.objectFit='contain';row.append(img,make('strong','featured-item-artist',b.title),make('span','featured-item-description',b.text));if(b.ean)row.append(make('span','featured-item-description',({in_stock:'В наличии',out_of_stock:'Нет в наличии',unknown:'Наличие уточняется'})[b.stock_status]||'Наличие уточняется'));if(b.ean)appendStockConfirmation(row,b,b.stock_status==='in_stock');banners.append(row);}banners.hidden=!d.banners.length;
   }
   get('/content').then(initContent).catch(()=>{$('#new-carousel').hidden=true;});

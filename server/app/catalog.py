@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.db import engine
+from app.catalog_labels import card_labels, facets, normalize
 from app.stock_display import CONFIRMATION_SQL
 from app.catalog_names import artist_key, display_name, filter_artist
 
@@ -166,6 +167,17 @@ def artist_rows(conn):
     for ean, name, _key in artist_rows_cached(conn):
         yield ean, name
 
+def label_rows(conn):
+    sql = "SELECT p.ean, p.card->'publisher' AS publisher, p.card->'specs' AS specs" + JOIN + " ORDER BY p.ean"
+    return conn.execute(text(sql)).mappings()
+
+@router.get("/labels")
+def labels(response: Response):
+    no_cache(response)
+    with read_catalog() as conn:
+        items = facets(label_rows(conn))
+        return {"items": items, "total": len(items)}
+
 @router.get("/artists")
 def artists(response: Response):
     no_cache(response)
@@ -238,10 +250,16 @@ def catalog(response: Response, q: str = Query("", max_length=160),
             artist: str = Query("", max_length=240), artist_exact: bool = False,
             max_price_minor: int | None = Query(None, ge=0, le=10000000000),
             sort: Sort = "new", limit: int = Query(48, ge=1, le=100),
-            offset: int = Query(0, ge=0, le=50000)):
+            offset: int = Query(0, ge=0, le=50000),
+            label: str = Query("", max_length=3000)):
     no_cache(response)
     where, params = filters(q, category, in_stock, max_price_minor, edition)
     with read_catalog() as conn:
+        label_key = normalize(label).lower()
+        if label_key:
+            params["label_eans"] = [row["ean"] for row in label_rows(conn)
+                                    if label_key in card_labels(row["specs"], row["publisher"])]
+            where += (" AND " if where else " WHERE ") + "p.ean = ANY(CAST(:label_eans AS text[]))"
         selected = artist_key(artist)
         if selected:
             matches = [ean for ean, name, key in artist_rows_cached(conn)
