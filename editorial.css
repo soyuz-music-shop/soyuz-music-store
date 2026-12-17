@@ -88,33 +88,6 @@
 .marketplace-header::-webkit-scrollbar{display:none}
 .marketplace-header-label{display:none}
 .marketplace-header{justify-content:safe center}
-.marketplace-brand.marketplace-label-site {
-  width: auto;
-  height: auto;
-  padding: 8px clamp(8px,.65vw,12px);
-  border-radius: 999px;
-  color: var(--ink);
-  font-weight: 700;
-  font-size: clamp(12px,.76vw,15px);
-  line-height: normal;
-}
-.marketplace-brand.marketplace-label-site:hover {
-  background: linear-gradient(135deg, var(--gold), #c79a2c);
-  color: #fff;
-}
-.marketplace-editorial-header .marketplace-brand.marketplace-label-site {
-  padding: 9px 13px;
-  font-size: 14px;
-}
-.marketplace-editorial-header .marketplace-brand.marketplace-label-site:hover {
-  background: var(--gold);
-}
-@media (max-width: 700px) {
-  .marketplace-editorial-header .marketplace-brand.marketplace-label-site { padding: 7px; font-size: 12px; }
-}
-@media (max-width: 440px) {
-  .marketplace-editorial-header .marketplace-brand.marketplace-label-site { padding-inline: 4px; font-size: 11px; }
-}
 .marketplace-brand {
   flex: 0 0 auto;
   width: clamp(70px, 5.2vw, 96px);
@@ -172,8 +145,3 @@
 }
 @media(min-width:701px) and (max-width:1050px){.editorial-grid,.editorial-section .editorial-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-/* Keep all five external links visible on narrow phones. */
-@media (max-width: 440px) {
-  .marketplace-header { gap: 3px; }
-  .marketplace-header .marketplace-brand { width: auto; padding-inline: 4px; font-size: 11px; }
-}
