@@ -594,28 +594,71 @@ def find_spec(specs, *needles):
     return ""
 
 
-def category_for(name, specs):
-    source = " ".join([name, *specs.keys(), *specs.values()]).casefold()
-    if "печатная книга" in source or "книга" in source:
-        return "book"
-    if "аудиокасс" in source or "кассет" in source or re.search(r"\bmc\b", source):
-        return "tape"
-    if "винил" in source or "пластин" in source or re.search(r"\blp\b", source):
-        return "vinyl"
-    if "фильм" in source or "dvd" in source or "blu-ray" in source:
-        return "movie"
-    return "cd"
+# Explicit carrier evidence from Ozon; never treat an unknown product as CD.
+CARRIER_MARKERS = (
+    ("book", r"(?:печатн[а-яё]*\s+)?книг[а-яё]*|книжн[а-яё]*\s+издани[а-яё]*|\bbook\b"),
+    ("vinyl", r"винил[а-яё]*|грампластин[а-яё]*|пластинк[а-яё]*|\b(?:\d+\s*)?lp\b|\bvinyl\b"),
+    ("tape", r"аудиокассет[а-яё]*|кассет[а-яё]*|\b(?:\d+\s*)?mc\b|\bcassette\b"),
+    ("cd", r"компакт[\s-]*диск[а-яё]*|\b(?:\d+\s*)?(?:sacd|cd)\b"),
+    ("movie", r"(?:видео)?фильм[а-яё]*|\b(?:\d+\s*)?(?:dvd|blu[\s-]*ray|bd)\b"),
+)
+KNOWN_CATEGORIES = {category for category, _ in CARRIER_MARKERS}
+
+
+def category_from_carrier(value, explicit_only=False):
+    source = text(value).strip()
+    best = None
+    for category, pattern in CARRIER_MARKERS:
+        match = re.search(pattern, source, re.I)
+        if not match:
+            continue
+        prefix = source[:match.start()]
+        if explicit_only and prefix.strip() and not re.search(r"[/|]\s*$", prefix):
+            continue
+        if best is None or match.start() < best[0]:
+            best = (match.start(), category)
+    return best[1] if best else ""
+
+
+def category_from_name(value, allow_suffix=True):
+    name = text(value).strip()
+    groups = list(re.finditer(r"\(([^()]*)\)|\[([^\[\]]*)\]", name))
+    for group in reversed(groups):
+        category = category_from_carrier(group.group(1) if group.group(1) is not None else group.group(2), True)
+        if category:
+            return category
+    if not allow_suffix:
+        return ""
+    suffix = re.search(r"(?:^|[\s/])((?:\d+\s*)?(?:LP|MC|SACD|CD|DVD|Blu[\s-]*Ray|Виниловая пластинка|Аудиокассета|Компакт[\s-]*диск|Печатная книга|Книга))\s*$", name, re.I)
+    return category_from_carrier(suffix.group(1)) if suffix else ""
+
+
+def category_from_specs(specs):
+    fields = {text(name).strip().casefold(): value for name, value in (specs or {}).items()}
+    for key in ("тип носителя", "формат носителя", "тип книги", "тип товара", "тип", "формат", "тип издания"):
+        category = category_from_carrier(fields.get(key))
+        if category:
+            return category
+    isbn = re.sub(r"[\s-]", "", text(fields.get("isbn")))
+    return "book" if re.search(r"\d{9,}", isbn) else ""
+
+
+def category_for(name, specs, existing=None):
+    existing = existing or {}
+    explicit = (category_from_name(name) or category_from_specs(specs)
+                or category_from_name(existing.get("title")) or category_from_name(existing.get("artist"), False)
+                or category_from_specs(existing.get("specs")))
+    if explicit:
+        return explicit
+    stored = existing.get("category") if existing.get("category") in KNOWN_CATEGORIES else ""
+    existing_format = category_from_carrier(existing.get("format"))
+    if stored == "cd" and existing_format and existing_format != "cd":
+        return existing_format
+    return stored or existing_format
 
 
 def format_for(category, specs, name):
-    source = " ".join([find_spec(specs, "носитель", "тип издания", "формат"), name]).casefold()
-    if category == "vinyl" or re.search(r"\blp\b", source):
-        return "LP"
-    if category == "tape" or re.search(r"\bmc\b", source):
-        return "MC"
-    if category == "cd" or "компакт-диск" in source or re.search(r"\bcd\b", source):
-        return "CD"
-    return {"book": "Книга", "movie": "Видео"}.get(category, "")
+    return {"vinyl": "LP", "tape": "MC", "cd": "CD", "book": "Книга", "movie": "Видео"}.get(category, "")
 
 
 def all_product_ids():
@@ -725,7 +768,7 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
     name = text(info.get("name") or attributes.get("name") or existing.get("title"))
     artist_hint = find_spec(specs, "исполнитель", "автор произведения", "автор книги", "автор")
     artist, title = split_name(name, artist_hint or existing.get("artist", ""))
-    category = category_for(name, specs) if specs else existing.get("category", "cd")
+    category = category_for(name, specs, existing)
     images = image_urls(info, attributes) or existing.get("images") or [existing.get("image", "")]
     images = [url for url in images if url]
     published_at, badge = publication_badge(info.get("created_at") or existing.get("publishedAt", ""))

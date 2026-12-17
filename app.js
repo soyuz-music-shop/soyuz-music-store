@@ -272,6 +272,59 @@ const categoryColor = {
   movie: 'linear-gradient(135deg,#251b1b,#7a2020)'
 };
 
+// Ozon names contain the carrier in parentheses (e.g. 2LP/Виниловая пластинка).
+// Prefer an explicit type from the name or carrier attributes to the legacy category.
+const carrierMarkers = [
+  ['book', /(?:печатн[а-яё]*\s+)?книг[а-яё]*|книжн[а-яё]*\s+издани[а-яё]*|\bbook\b/i],
+  ['vinyl', /винил[а-яё]*|грампластин[а-яё]*|пластинк[а-яё]*|\b(?:\d+\s*)?lp\b|\bvinyl\b/i],
+  ['tape', /аудиокассет[а-яё]*|кассет[а-яё]*|\b(?:\d+\s*)?mc\b|\bcassette\b/i],
+  ['cd', /компакт[\s-]*диск[а-яё]*|\b(?:\d+\s*)?(?:sacd|cd)\b/i],
+  ['movie', /(?:видео)?фильм[а-яё]*|\b(?:\d+\s*)?(?:dvd|blu[\s-]*ray|bd)\b/i]
+];
+const knownCategories = new Set(carrierMarkers.map(([category]) => category));
+function categoryFromCarrier(value, explicitOnly = false) {
+  const source = String(value ?? '').trim();
+  let best = null;
+  for (const [category, pattern] of carrierMarkers) {
+    const match = pattern.exec(source);
+    if (!match) continue;
+    const prefix = source.slice(0, match.index);
+    if (explicitOnly && prefix.trim() && !/[\/|]\s*$/.test(prefix)) continue;
+    if (!best || match.index < best.index) best = { category, index: match.index };
+  }
+  return best?.category || '';
+}
+function categoryFromOzonName(value, allowSuffix = true) {
+  const name = String(value ?? '').trim();
+  const groups = [...name.matchAll(/\(([^()]*)\)|\[([^\[\]]*)\]/g)];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const category = categoryFromCarrier(groups[i][1] ?? groups[i][2], true);
+    if (category) return category;
+  }
+  if (!allowSuffix) return '';
+  const suffix = name.match(/(?:^|[\s/])((?:\d+\s*)?(?:LP|MC|SACD|CD|DVD|Blu[\s-]*Ray|Виниловая пластинка|Аудиокассета|Компакт[\s-]*диск|Печатная книга|Книга))\s*$/i);
+  return suffix ? categoryFromCarrier(suffix[1]) : '';
+}
+function categoryFromSpecs(specs = {}) {
+  const fields = Object.entries(specs ?? {});
+  for (const key of ['тип носителя', 'формат носителя', 'тип книги', 'тип товара', 'тип', 'формат', 'тип издания']) {
+    const entry = fields.find(([name]) => String(name).trim().toLocaleLowerCase('ru') === key);
+    const category = categoryFromCarrier(entry?.[1]);
+    if (category) return category;
+  }
+  const isbn = fields.find(([name]) => String(name).trim().toLowerCase() === 'isbn');
+  return /\d{9,}/.test(String(isbn?.[1] ?? '').replace(/[\s-]/g, '')) ? 'book' : '';
+}
+function catalogCategory(product) {
+  const explicit = categoryFromOzonName(product.title) || categoryFromOzonName(product.artist, false) || categoryFromSpecs(product.specs);
+  if (explicit) return explicit;
+  const stored = knownCategories.has(product.category) ? product.category : '';
+  const format = categoryFromCarrier(product.format);
+  // A legacy fallback CD must not override a more specific carrier.
+  if (stored === 'cd' && format && format !== 'cd') return format;
+  return stored || format;
+}
+
 function editionMatches(product, selection) {
   if (selection === 'all') return true;
   // Edition classification is sourced only from the catalog's "Издание" spec.
@@ -365,13 +418,13 @@ function productCard(product) {
   const cover = product.image
     ? `<img class="cover-image" src="${safe(product.image)}" alt="" loading="lazy" decoding="async">`
     : '';
-  const carrierLabel = { vinyl: 'LP', cd: 'CD', tape: 'MC', book: 'Книга', movie: 'Фильм' }[product.category] || product.format || product.detail || '';
+  const carrierLabel = { vinyl: 'LP', cd: 'CD', tape: 'MC', book: 'Книга', movie: 'Фильм' }[product.category] || '';
   const displayName = productDisplayName(product);
   const badge = product.badge && product.badge !== 'Новинка'
     ? product.badge
     : (isRecentlyPublished(product.publishedAt) ? 'Новинка' : '');
   return `<article class="product-card" data-category="${safe(product.category)}" data-product="${safe(product.id)}" tabindex="0" aria-label="Подробнее: ${safe(displayName.artist)} — ${safe(displayName.title)}">
-    <div class="cover ${product.image ? 'has-image' : ''}" style="--cover:${categoryColor[product.category]}" data-mark="${safe(product.artist)}">
+    <div class="cover ${product.image ? 'has-image' : ''}" style="--cover:${categoryColor[product.category] || categoryColor.cd}" data-mark="${safe(product.artist)}">
       ${cover}
       ${badge ? `<span class="badge">${safe(badge)}</span>` : ''}
     </div>
@@ -788,6 +841,7 @@ async function loadProducts() {
         products.push(product);
       }
     });
+    products.forEach(product => { product.category = catalogCategory(product); });
     const validIds = new Set(products.map(product => product.id));
     state.cart = state.cart.filter(id => validIds.has(id));
     state.favorites = new Set([...state.favorites].filter(id => validIds.has(id)));
