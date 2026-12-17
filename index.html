@@ -17,12 +17,12 @@
   </script>
   <script src="theme.js?v=1"></script>
   <link rel="preload" as="image" type="image/webp" href="hero-new-shelf.webp?v=43" media="(min-width: 901px)" fetchpriority="high">
-  <link rel="stylesheet" href="styles.css?v=51">
+  <link rel="stylesheet" href="styles.css?v=52">
   <link rel="stylesheet" href="editorial.css?v=21">
   <script src="auth-config.js?v=31"></script>
   <script src="auth.js?v=47" defer></script>
   <script src="external-browser.js?v=31" defer></script>
-  <script src="app.js?v=49" defer></script>
+  <script src="app.js?v=50" defer></script>
   <script src="editorial.js?v=7" defer></script>
 </head>
 <body>
@@ -163,6 +163,12 @@
             <label><input type="radio" name="edition" value="all" checked> Все издания</label>
             <label><input type="radio" name="edition" value="import"> Импортное издание</label>
             <label><input type="radio" name="edition" value="russian"> Российское издание</label>
+          </div>
+          <div class="filter-group">
+            <h3><label for="label-filter" class="label-filter-heading">Лейбл</label></h3>
+            <select id="label-filter" class="label-filter">
+              <option value="">Все лейблы</option>
+            </select>
           </div>
           <div class="filter-group">
             <h3>Артист</h3>

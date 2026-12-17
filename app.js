@@ -149,6 +149,7 @@ const state = {
   category: 'all',
   edition: 'all',
   artist: '',
+  label: '',
   stockOnly: false,
   maxPrice: 100000,
   sort: 'new',
@@ -281,6 +282,50 @@ function editionMatches(product, selection) {
   return editions.includes(selection === 'import' ? 'импортное' : 'российское');
 }
 
+// Catalog label values are taken from the product card, not inferred from its title or vendor.
+const normalizeLabel = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ');
+const labelKey = value => normalizeLabel(value).toLocaleLowerCase('ru');
+const unspecifiedLabels = new Set(['', '-', '—', '–', 'нет', 'не указан', 'не указано', 'без лейбла', 'другой', 'другой лейбл', 'other', 'other label', 'n/a']);
+function productLabelNames(product) {
+  const specs = product.specs || {};
+  const candidates = [
+    ...Object.entries(specs).filter(([name]) => /^(?:музыкальный\s+)?лейбл$/i.test(normalizeLabel(name))).map(([,value]) => value),
+    product.publisher,
+    ...Object.entries(specs).filter(([name]) => /^издатель(?:ство)?$/i.test(normalizeLabel(name))).map(([,value]) => value)
+  ];
+  for (const candidate of candidates) {
+    const names = (Array.isArray(candidate) ? candidate : [candidate])
+      .flatMap(value => normalizeLabel(value).split(';'))
+      .map(normalizeLabel).filter(name => !unspecifiedLabels.has(labelKey(name)));
+    if (names.length) return [...new Map(names.map(name => [labelKey(name), name])).values()];
+  }
+  return [];
+}
+
+let productLabelKeys = new Map();
+function populateLabelFilter() {
+  const namesByKey = new Map();
+  productLabelKeys = new Map();
+  products.forEach(product => {
+    const names = productLabelNames(product);
+    const keys = names.map(name => 'label:' + labelKey(name));
+    productLabelKeys.set(product, keys);
+    names.forEach((name, index) => {
+      const current = namesByKey.get(keys[index]);
+      if (!current || artistNameScore(name) > artistNameScore(current)) namesByKey.set(keys[index], name);
+    });
+  });
+  const collator = new Intl.Collator('ru', { sensitivity: 'base', numeric: true });
+  const select = el('#label-filter');
+  const options = [['', 'Все лейблы'], ...[...namesByKey.entries()].sort((a,b) => collator.compare(a[1],b[1]))];
+  select.replaceChildren(...options.map(([key, name]) => new Option(name, key)));
+  if (!options.some(([key]) => key === state.label)) state.label = '';
+  select.value = state.label;
+}
+function labelMatches(product, selection) {
+  return !selection || (productLabelKeys.get(product) || []).includes(selection);
+}
+
 function filteredProducts() {
   const queryTokens = normalizeSearchText(state.search).split(/\s+/).filter(Boolean);
   const artistQuery = normalizeSearchText(state.artist);
@@ -299,6 +344,7 @@ function filteredProducts() {
       && (state.category === 'all' || product.category === state.category)
       && editionMatches(product, state.edition)
       && (!artistQuery || normalizeSearchText(product.artist).includes(artistQuery))
+      && labelMatches(product, state.label)
       && (!state.stockOnly || product.available !== false)
       && product.price <= state.maxPrice
       && (!state.favoritesOnly || state.favorites.has(product.id));
@@ -575,6 +621,11 @@ el('#artist-dropdown').addEventListener('click', event => {
 document.addEventListener('click', event => {
   if (!event.target.closest('.artist-combobox')) setArtistDropdown(false);
 });
+el('#label-filter').addEventListener('change', event => {
+  state.label = event.target.value;
+  state.visibleCount = 48;
+  render();
+});
 el('#stock-only').addEventListener('change', event => {
   state.stockOnly = event.target.checked;
   state.visibleCount = 48;
@@ -597,11 +648,13 @@ el('#search-form').addEventListener('submit', event => {
   state.category = 'all';
   state.edition = 'all';
   state.artist = '';
+  state.label = '';
   state.stockOnly = false;
   state.maxPrice = Number(el('#price-range').max);
   state.favoritesOnly = false;
   state.visibleCount = 48;
   el('#artist-filter').value = '';
+  el('#label-filter').value = '';
   el('#stock-only').checked = false;
   el('#price-range').value = state.maxPrice;
   el('#price-output').textContent = money(state.maxPrice);
@@ -635,12 +688,14 @@ function resetFilters() {
   state.category = 'all';
   state.edition = 'all';
   state.artist = '';
+  state.label = '';
   state.stockOnly = false;
   state.maxPrice = maxPrice;
   state.favoritesOnly = false;
   state.visibleCount = 48;
   el('#header-search').value = '';
   el('#artist-filter').value = '';
+  el('#label-filter').value = '';
   el('#stock-only').checked = false;
   el('#price-range').value = maxPrice;
   el('#price-output').textContent = money(maxPrice);
@@ -758,6 +813,7 @@ async function loadProducts() {
     artistNames = [...canonicalArtists.values()]
       .sort((a, b) => a.localeCompare(b, 'ru', { sensitivity: 'base' }));
     renderArtistList();
+    populateLabelFilter();
     featuredProductsById = new Map(products.map(product => [String(product.id), product]));
     const maxPrice = Math.ceil(Math.max(...products.map(product => product.price), 1000) / 5000) * 5000;
     el('#price-range').max = maxPrice;
