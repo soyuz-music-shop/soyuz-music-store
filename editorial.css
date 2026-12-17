@@ -88,7 +88,7 @@
 .marketplace-header::-webkit-scrollbar{display:none}
 .marketplace-header-label{display:none}
 .marketplace-header{justify-content:safe center}
-.marketplace-label-site{width:auto;padding-inline:8px}
+.marketplace-brand.marketplace-label-site{width:auto;padding-inline:8px;color:var(--ink)}
 .marketplace-brand {
   flex: 0 0 auto;
   width: clamp(70px, 5.2vw, 96px);
