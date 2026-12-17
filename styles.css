@@ -152,6 +152,7 @@ h1 em { color: var(--gold); font-style: normal; }
 .about-heading h2 em { color: var(--gold); font-style: normal; }
 .about-copy { max-width: 760px; font-size: clamp(17px, 1.35vw, 22px); line-height: 1.65; color: var(--body-text); }
 .about-copy p { margin: 0 0 24px; }
+.about-copy .about-label-link { color: var(--gold); text-decoration: underline; text-underline-offset: .18em; }
 .about-copy p:first-child { color: var(--ink); font-size: 1.15em; font-weight: 800; }
 .about-signature { color: var(--ink); font-weight: 700; }
 .detail-name-details { min-height: 0; margin-top: 4px; }

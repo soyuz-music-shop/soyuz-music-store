@@ -811,7 +811,19 @@ async function loadSiteContent() {
         const paragraph = document.createElement('p');
         if (index === about.paragraphs.length - 1) paragraph.className = 'about-signature';
         String(text).split(/\r?\n/).forEach((line, lineIndex, lines) => {
-          paragraph.append(document.createTextNode(line));
+          const labelPrefix = 'Компания СОЮЗ МЬЮЗИК';
+          if (line.startsWith(labelPrefix)) {
+            const labelLink = document.createElement('a');
+            labelLink.className = 'about-label-link';
+            labelLink.href = 'https://soyuz-music.ru/';
+            labelLink.target = '_blank';
+            labelLink.rel = 'noopener noreferrer';
+            labelLink.title = 'Официальный сайт лейбла Soyuz Music';
+            labelLink.textContent = 'СОЮЗ МЬЮЗИК';
+            paragraph.append(document.createTextNode('Компания '), labelLink, document.createTextNode(line.slice(labelPrefix.length)));
+          } else {
+            paragraph.append(document.createTextNode(line));
+          }
           if (lineIndex < lines.length - 1) paragraph.append(document.createElement('br'));
         });
         copy.append(paragraph);
