@@ -605,56 +605,75 @@ CARRIER_MARKERS = (
 KNOWN_CATEGORIES = {category for category, _ in CARRIER_MARKERS}
 
 
-def category_from_carrier(value, explicit_only=False):
+def unique_categories(categories):
+    return list(dict.fromkeys(category for category in categories if category in KNOWN_CATEGORIES))
+
+
+def categories_from_carrier(value, explicit_only=False):
     source = text(value).strip()
-    best = None
-    for category, pattern in CARRIER_MARKERS:
-        match = re.search(pattern, source, re.I)
-        if not match:
+    matches = sorted(
+        ((match.start(), match.end(), category)
+         for category, pattern in CARRIER_MARKERS
+         for match in re.finditer(pattern, source, re.I)),
+        key=lambda match: match[0],
+    )
+    accepted = []
+    for start, end, category in matches:
+        prefix = source[:start]
+        previous = accepted[-1] if accepted else None
+        if (explicit_only and prefix.strip() and not re.search(r"[/|+&,;]\s*$", prefix)
+                and not re.search(r"\s(?:and|и)\s*$", prefix, re.I)
+                and not (previous and not source[previous[1]:start].strip())):
             continue
-        prefix = source[:match.start()]
-        if explicit_only and prefix.strip() and not re.search(r"[/|]\s*$", prefix):
-            continue
-        if best is None or match.start() < best[0]:
-            best = (match.start(), category)
-    return best[1] if best else ""
+        accepted.append((start, end, category))
+    return unique_categories(match[2] for match in accepted)
 
 
-def category_from_name(value, allow_suffix=True):
+def categories_from_name(value, allow_suffix=True):
     name = text(value).strip()
     groups = list(re.finditer(r"\(([^()]*)\)|\[([^\[\]]*)\]", name))
-    for group in reversed(groups):
-        category = category_from_carrier(group.group(1) if group.group(1) is not None else group.group(2), True)
-        if category:
-            return category
+    grouped = unique_categories(category for group in groups
+                                for category in categories_from_carrier(group.group(1) if group.group(1) is not None else group.group(2), True))
+    if grouped:
+        return grouped
     if not allow_suffix:
-        return ""
-    suffix = re.search(r"(?:^|[\s/])((?:\d+\s*)?(?:LP|MC|SACD|CD|DVD|Blu[\s-]*Ray|Виниловая пластинка|Аудиокассета|Компакт[\s-]*диск|Печатная книга|Книга))\s*$", name, re.I)
-    return category_from_carrier(suffix.group(1)) if suffix else ""
+        return []
+    token = r"(?:\d+\s*)?(?:LP|MC|SACD|CD|DVD|Blu[\s-]*Ray|Виниловая пластинка|Аудиокассета|Компакт[\s-]*диск|Печатная книга|Книга)"
+    suffix = re.search(rf"(?:^|[\s/])({token}(?:\s*(?:[+&/|,;]|and|и)\s*{token})*)\s*$", name, re.I)
+    return categories_from_carrier(suffix.group(1)) if suffix else []
 
 
-def category_from_specs(specs):
+def categories_from_specs(specs):
     fields = {text(name).strip().casefold(): value for name, value in (specs or {}).items()}
     for key in ("тип носителя", "формат носителя", "тип книги", "тип товара", "тип", "формат", "тип издания"):
-        category = category_from_carrier(fields.get(key))
-        if category:
-            return category
+        categories = categories_from_carrier(fields.get(key))
+        if categories:
+            return categories
     isbn = re.sub(r"[\s-]", "", text(fields.get("isbn")))
-    return "book" if re.search(r"\d{9,}", isbn) else ""
+    return ["book"] if re.search(r"\d{9,}", isbn) else []
 
 
-def category_for(name, specs, existing=None):
+def categories_for(name, specs, existing=None):
     existing = existing or {}
-    explicit = (category_from_name(name) or category_from_specs(specs)
-                or category_from_name(existing.get("title")) or category_from_name(existing.get("artist"), False)
-                or category_from_specs(existing.get("specs")))
-    if explicit:
-        return explicit
-    stored = existing.get("category") if existing.get("category") in KNOWN_CATEGORIES else ""
-    existing_format = category_from_carrier(existing.get("format"))
-    if stored == "cd" and existing_format and existing_format != "cd":
+    named = categories_from_name(name) or categories_from_name(existing.get("title")) or categories_from_name(existing.get("artist"), False)
+    fresh_spec = categories_from_specs(specs)
+    spec = fresh_spec or categories_from_specs(existing.get("specs"))
+    if len(named) > 1:
+        return named
+    if named:
+        return unique_categories([*named, *spec]) if len(spec) > 1 and named[0] in spec else named
+    if spec:
+        return spec
+    existing_format = categories_from_carrier(existing.get("format"))
+    if len(existing_format) > 1:
         return existing_format
-    return stored or existing_format
+    recorded = unique_categories(existing.get("categories") if isinstance(existing.get("categories"), list) else [])
+    if len(recorded) > 1:
+        return recorded
+    stored = existing.get("category") if existing.get("category") in KNOWN_CATEGORIES else (recorded[0] if recorded else "")
+    if stored == "cd" and existing_format and existing_format[0] != "cd":
+        return existing_format
+    return [stored] if stored else existing_format
 
 
 def format_for(category, specs, name):
@@ -768,7 +787,8 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
     name = text(info.get("name") or attributes.get("name") or existing.get("title"))
     artist_hint = find_spec(specs, "исполнитель", "автор произведения", "автор книги", "автор")
     artist, title = split_name(name, artist_hint or existing.get("artist", ""))
-    category = category_for(name, specs, existing)
+    categories = categories_for(name, specs, existing)
+    category = categories[0] if categories else ""
     images = image_urls(info, attributes) or existing.get("images") or [existing.get("image", "")]
     images = [url for url in images if url]
     published_at, badge = publication_badge(info.get("created_at") or existing.get("publishedAt", ""))
@@ -781,6 +801,7 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
         **existing,
         "id": offer_id,
         "category": category,
+        "categories": categories,
         "artist": artist or existing.get("artist", "Союз Мьюзик"),
         "title": title or existing.get("title", name),
         "price": price,

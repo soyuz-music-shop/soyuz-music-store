@@ -282,47 +282,75 @@ const carrierMarkers = [
   ['movie', /(?:видео)?фильм[а-яё]*|\b(?:\d+\s*)?(?:dvd|blu[\s-]*ray|bd)\b/i]
 ];
 const knownCategories = new Set(carrierMarkers.map(([category]) => category));
-function categoryFromCarrier(value, explicitOnly = false) {
+const uniqueCategories = categories => [...new Set(categories.filter(category => knownCategories.has(category)))];
+function categoriesFromCarrier(value, explicitOnly = false) {
   const source = String(value ?? '').trim();
-  let best = null;
+  const matches = [];
   for (const [category, pattern] of carrierMarkers) {
-    const match = pattern.exec(source);
-    if (!match) continue;
-    const prefix = source.slice(0, match.index);
-    if (explicitOnly && prefix.trim() && !/[\/|]\s*$/.test(prefix)) continue;
-    if (!best || match.index < best.index) best = { category, index: match.index };
+    for (const match of source.matchAll(new RegExp(pattern.source, 'gi'))) {
+      matches.push({ category, index: match.index, end: match.index + match[0].length });
+    }
   }
-  return best?.category || '';
+  matches.sort((a, b) => a.index - b.index);
+  const accepted = [];
+  for (const match of matches) {
+    const prefix = source.slice(0, match.index);
+    const previous = accepted[accepted.length - 1];
+    if (explicitOnly && prefix.trim() && !/[\/|+&,;]\s*$/.test(prefix)
+        && !/\s(?:and|и)\s*$/i.test(prefix)
+        && !(previous && !source.slice(previous.end, match.index).trim())) continue;
+    accepted.push(match);
+  }
+  return uniqueCategories(accepted.map(match => match.category));
 }
-function categoryFromOzonName(value, allowSuffix = true) {
+function categoriesFromOzonName(value, allowSuffix = true) {
   const name = String(value ?? '').trim();
   const groups = [...name.matchAll(/\(([^()]*)\)|\[([^\[\]]*)\]/g)];
-  for (let i = groups.length - 1; i >= 0; i--) {
-    const category = categoryFromCarrier(groups[i][1] ?? groups[i][2], true);
-    if (category) return category;
-  }
-  if (!allowSuffix) return '';
-  const suffix = name.match(/(?:^|[\s/])((?:\d+\s*)?(?:LP|MC|SACD|CD|DVD|Blu[\s-]*Ray|Виниловая пластинка|Аудиокассета|Компакт[\s-]*диск|Печатная книга|Книга))\s*$/i);
-  return suffix ? categoryFromCarrier(suffix[1]) : '';
+  const grouped = uniqueCategories(groups.flatMap(group => categoriesFromCarrier(group[1] ?? group[2], true)));
+  if (grouped.length) return grouped;
+  if (!allowSuffix) return [];
+  const token = /(?:\d+\s*)?(?:LP|MC|SACD|CD|DVD|Blu[\s-]*Ray|Виниловая пластинка|Аудиокассета|Компакт[\s-]*диск|Печатная книга|Книга)/.source;
+  const suffix = name.match(new RegExp('(?:^|[\\s/])(' + token + '(?:\\s*(?:[+&/|,;]|and|и)\\s*' + token + ')*)\\s*$', 'i'));
+  return suffix ? categoriesFromCarrier(suffix[1]) : [];
 }
-function categoryFromSpecs(specs = {}) {
+const carrierSpecKeys = ['тип носителя', 'формат носителя', 'тип книги', 'тип товара', 'тип', 'формат', 'тип издания'];
+function categoriesFromSpecs(specs = {}) {
   const fields = Object.entries(specs ?? {});
-  for (const key of ['тип носителя', 'формат носителя', 'тип книги', 'тип товара', 'тип', 'формат', 'тип издания']) {
+  for (const key of carrierSpecKeys) {
     const entry = fields.find(([name]) => String(name).trim().toLocaleLowerCase('ru') === key);
-    const category = categoryFromCarrier(entry?.[1]);
-    if (category) return category;
+    const categories = categoriesFromCarrier(entry?.[1]);
+    if (categories.length) return categories;
   }
   const isbn = fields.find(([name]) => String(name).trim().toLowerCase() === 'isbn');
-  return /\d{9,}/.test(String(isbn?.[1] ?? '').replace(/[\s-]/g, '')) ? 'book' : '';
+  return /\d{9,}/.test(String(isbn?.[1] ?? '').replace(/[\s-]/g, '')) ? ['book'] : [];
 }
-function catalogCategory(product) {
-  const explicit = categoryFromOzonName(product.title) || categoryFromOzonName(product.artist, false) || categoryFromSpecs(product.specs);
-  if (explicit) return explicit;
-  const stored = knownCategories.has(product.category) ? product.category : '';
-  const format = categoryFromCarrier(product.format);
-  // A legacy fallback CD must not override a more specific carrier.
-  if (stored === 'cd' && format && format !== 'cd') return format;
-  return stored || format;
+function catalogCategories(product) {
+  const named = categoriesFromOzonName(product.title);
+  if (!named.length) named.push(...categoriesFromOzonName(product.artist, false));
+  const spec = categoriesFromSpecs(product.specs);
+  const recorded = uniqueCategories(Array.isArray(product.categories) ? product.categories : []);
+  if (named.length > 1) return named;
+  if (named.length) return spec.length > 1 && spec.includes(named[0]) ? uniqueCategories([...named, ...spec]) : named;
+  if (spec.length) return spec;
+  const format = categoriesFromCarrier(product.format);
+  if (format.length > 1) return format;
+  if (recorded.length > 1) return recorded;
+  const stored = knownCategories.has(product.category) ? product.category : recorded[0] || '';
+  if (stored === 'cd' && format.length && format[0] !== 'cd') return format;
+  return stored ? [stored] : format;
+}
+function carrierBadges(product) {
+  const categories = product.categories || catalogCategories(product);
+  const labels = { vinyl: 'LP', cd: 'CD', tape: 'MC', book: 'Книга' };
+  const relevantSpecs = Object.entries(product.specs || {}).filter(([name]) => carrierSpecKeys.includes(String(name).trim().toLocaleLowerCase('ru'))).map(([,value]) => value);
+  const source = [product.title, product.artist, product.format, ...relevantSpecs].join(' ');
+  return categories.flatMap(category => {
+    if (category !== 'movie') return labels[category] ? [labels[category]] : [];
+    const video = [];
+    if (/\b(?:\d+\s*)?dvd\b/i.test(source)) video.push('DVD');
+    if (/\b(?:\d+\s*)?(?:blu[\s-]*ray|bd)\b/i.test(source)) video.push('Blu-ray');
+    return video.length ? video : ['Фильм'];
+  });
 }
 
 function editionMatches(product, selection) {
@@ -394,7 +422,7 @@ function filteredProducts() {
       ...Object.entries(product.specs || {}).flat()
     ].join(' '));
     return (!queryTokens.length || queryTokens.every(token => searchable.includes(token)))
-      && (state.category === 'all' || product.category === state.category)
+      && (state.category === 'all' || product.categories.includes(state.category))
       && editionMatches(product, state.edition)
       && (!artistQuery || normalizeSearchText(product.artist).includes(artistQuery))
       && labelMatches(product, state.label)
@@ -418,7 +446,7 @@ function productCard(product) {
   const cover = product.image
     ? `<img class="cover-image" src="${safe(product.image)}" alt="" loading="lazy" decoding="async">`
     : '';
-  const carrierLabel = { vinyl: 'LP', cd: 'CD', tape: 'MC', book: 'Книга', movie: 'Фильм' }[product.category] || '';
+  const badges = carrierBadges(product);
   const displayName = productDisplayName(product);
   const badge = product.badge && product.badge !== 'Новинка'
     ? product.badge
@@ -431,7 +459,7 @@ function productCard(product) {
     <div class="product-info">
       <div class="product-title-row"><div class="product-title-copy"><h3>${safe(displayName.artist)}</h3>${displayName.title ? `<h4>${safe(displayName.title)}</h4>` : ''}</div><button class="favorite-button ${favorite ? 'active' : ''}" type="button" data-favorite="${safe(product.id)}" aria-label="${favorite ? 'Убрать из избранного' : 'Добавить в избранное'}">${favorite ? '♥' : '♡'}</button></div>
       ${displayName.details ? `<p class="album-details">${safe(displayName.details)}</p>` : '<p class="album-details empty" aria-hidden="true"></p>'}
-      ${carrierLabel ? `<div class="chips"><span>${safe(carrierLabel)}</span></div>` : ''}
+      ${badges.length ? `<div class="chips">${badges.map(label => `<span>${safe(label)}</span>`).join('')}</div>` : ''}
       <div class="price-row"><span class="price">${money(product.price)}</span><span class="stock ${available ? '' : 'out'}">${available ? '✓ В продаже' : 'Нет в наличии'}</span></div>
       <button class="buy-button" type="button" ${available ? `data-buy="${safe(product.id)}"` : `data-waitlist="${safe(product.id)}"${waiting ? ' data-waiting="true" aria-pressed="true"' : ''}`}>${available ? 'В корзину' : (waiting ? '✓ В листе ожидания' : 'Сообщить о поступлении')}</button>
     </div>
@@ -457,7 +485,7 @@ function openProduct(product) {
       ${images.length > 1 ? `<div class="detail-thumbnails">${images.slice(0, 10).map((image, index) => `<button type="button" data-detail-image="${safe(image)}" aria-label="Показать фото ${index + 1}"><img src="${safe(image)}" alt="" loading="lazy"></button>`).join('')}</div>` : ''}
     </div>
     <div class="detail-content">
-      <p class="eyebrow">${safe(categoryName[product.category] || 'Товар')}</p>
+      <p class="eyebrow">${safe(product.categories.map(category => categoryName[category]).filter(Boolean).join(' + ') || 'Товар')}</p>
       <h2>${safe(displayName.artist)}</h2>
       ${displayName.title ? `<p class="detail-title">${safe(displayName.title)}</p>` : ''}
       ${displayName.details ? `<p class="album-details detail-name-details">${safe(displayName.details)}</p>` : ''}
@@ -841,12 +869,17 @@ async function loadProducts() {
         products.push(product);
       }
     });
-    products.forEach(product => { product.category = catalogCategory(product); });
+    products.forEach(product => {
+      product.categories = catalogCategories(product);
+      product.category = product.categories[0] || '';
+    });
     const validIds = new Set(products.map(product => product.id));
     state.cart = state.cart.filter(id => validIds.has(id));
     state.favorites = new Set([...state.favorites].filter(id => validIds.has(id)));
     const counts = products.reduce((acc, product) => {
-      acc[product.category] = (acc[product.category] || 0) + 1;
+      product.categories.forEach(category => {
+        acc[category] = (acc[category] || 0) + 1;
+      });
       return acc;
     }, {});
     all('[data-count]').forEach(node => {
