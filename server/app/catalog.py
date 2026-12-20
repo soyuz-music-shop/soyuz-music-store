@@ -188,12 +188,18 @@ def artists(response: Response):
 # Project only format metadata, excluding descriptions and image galleries.
 FORMAT_COLUMNS = ", ".join("p.card->'" + key + "' AS " + key for key in KEYS)
 
-def category_rows(conn, join):
+def format_rows(conn, join):
     for row in conn.execute(text("SELECT p.ean, " + FORMAT_COLUMNS + join)).mappings():
-        yield row['ean'], resolve(row['ean'],row)[0]
+        category, _, box = resolve(row['ean'], row)
+        yield row['ean'], category, box
 
 
-def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False):
+def category_rows(conn, join):
+    for ean, category, _ in format_rows(conn, join):
+        yield ean, category
+
+
+def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False, *, box_set=False, counts=None):
     args = {**params, "limit": limit, "offset": offset}
     join = JOIN
     cols = COLS
@@ -205,9 +211,26 @@ def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False)
         join = JOIN.replace("store.catalog_effective_v1",relation)
         cols += ",p.hidden,p.revision"
         where = where.replace("store.catalog_effective_v1",relation)
-    if "category" in args:
+    if box_set or counts is not None:
+        category = args.pop("category", "all")
+        selected, boxes = [], []
+        for ean, kind, is_box in format_rows(conn, join):
+            if category != "all" and category != kind:
+                continue
+            selected.append(ean)
+            if is_box:
+                boxes.append(ean)
+        if category != "all":
+            args["category_eans"] = selected
+        args["box_eans"] = boxes
+        if box_set:
+            where += (" AND " if where else " WHERE ") + "p.ean = ANY(CAST(:box_eans AS text[]))"
+    elif "category" in args:
         category = args.pop("category")
         args["category_eans"] = [ean for ean, k in category_rows(conn,join) if k == category]
+    aggregate = "count(*) AS total"
+    if counts is not None:
+        aggregate += ", count(*) FILTER (WHERE ean = ANY(CAST(:box_eans AS text[]))) AS box_count"
     if "patterns" in params:
         clause = "(CASE WHEN EXISTS (SELECT 1 FROM " + relation + " exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)"
         if where.count(clause) != 1:
@@ -232,11 +255,17 @@ def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False)
                    " JOIN " + search_relation + " x ON x.ean=p.ean " + where + "), "
                    "page AS MATERIALIZED (SELECT " + cols + join +
                    " JOIN matched m ON m.ean=p.ean ORDER BY " + order + " LIMIT :limit OFFSET :offset) "
-                   "SELECT totals.total AS search_total, page.* FROM (SELECT count(*) AS total FROM matched) totals "
+                   "SELECT totals.total AS search_total, " +
+                   ("totals.box_count, " if counts is not None else "") +
+                   "page.* FROM (SELECT " + aggregate + " FROM matched) totals "
                    "LEFT JOIN page ON TRUE ORDER BY " + outer)
             rows = [dict(row) for row in conn.execute(text(sql), args).mappings().all()]
             if not rows:
                 raise HTTPException(503, "Catalog unavailable")
+            if counts is not None:
+                counts["box_set_count"] = rows[0]["box_count"]
+                for row in rows:
+                    row.pop("box_count")
             total = rows[0]["search_total"]
             if any(row.pop("search_total") != total for row in rows):
                 raise HTTPException(503, "Catalog unavailable")
@@ -245,7 +274,12 @@ def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False)
                     raise HTTPException(503, "Catalog unavailable")
                 rows = []
             return total, rows
-    total = conn.execute(text("SELECT count(*)" + join + where), args).scalar_one()
+    if counts is not None:
+        totals = conn.execute(text("SELECT " + aggregate + join + where), args).mappings().one()
+        total = totals["total"]
+        counts["box_set_count"] = totals["box_count"]
+    else:
+        total = conn.execute(text("SELECT count(*)" + join + where), args).scalar_one()
     rows = conn.execute(text("SELECT " + cols + join + where + " ORDER BY " +
                         SORT[sort] + " LIMIT :limit OFFSET :offset"), args).mappings().all()
     return total, rows
@@ -259,7 +293,8 @@ def catalog(response: Response, q: str = Query("", max_length=160),
             max_price_minor: int | None = Query(None, ge=0, le=10000000000),
             sort: Sort = "new", limit: int = Query(48, ge=1, le=100),
             offset: int = Query(0, ge=0, le=50000),
-            label: str = Query("", max_length=3000)):
+            label: str = Query("", max_length=3000),
+            box_set: bool = False, with_box_count: bool = False):
     no_cache(response)
     where, params = filters(q, category, in_stock, max_price_minor, edition)
     with read_catalog() as conn:
@@ -274,8 +309,10 @@ def catalog(response: Response, q: str = Query("", max_length=160),
                        if (key == selected if artist_exact else selected in key)]
             where += (" AND " if where else " WHERE ") + "p.ean = ANY(CAST(:artist_eans AS text[]))"
             params["artist_eans"] = matches
-        total, rows = catalog_page(conn, where, params, sort, limit, offset)
-        return {"items": [public_item(r) for r in rows], "total": total,
+        counts = {} if with_box_count else None
+        total, rows = catalog_page(conn, where, params, sort, limit, offset,
+                                   box_set=box_set, counts=counts)
+        return {**(counts or {}), "items": [public_item(r) for r in rows], "total": total,
                 "limit": limit, "offset": offset, "sales_enabled": False,
                 "data_mode": "shared", "next_offset": offset + len(rows) if offset + len(rows) < total else None}
 
