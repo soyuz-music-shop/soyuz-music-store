@@ -11,20 +11,13 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.db import engine
+from app.catalog_formats import KEYS, LABELS, resolve
+from collections import Counter
 from app.catalog_labels import card_labels, facets, normalize
 from app.stock_display import CONFIRMATION_SQL
 from app.catalog_names import artist_key, display_name, filter_artist
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
-CATEGORY = """CASE
- WHEN coalesce(p.card->>'media','') = '' AND p.card->>'name' ~* '\\(книга([[:space:],/][^()]*)?\\)[[:space:]]*$' THEN 'book'
- ELSE CASE p.card->>'media'
- WHEN 'Виниловая пластинка' THEN 'vinyl'
- WHEN 'Компакт-диск' THEN 'cd'
- WHEN 'Аудиокассета' THEN 'tape'
- WHEN 'DVD' THEN 'movie'
- WHEN 'Blu-ray' THEN 'movie'
- ELSE 'other' END END"""
 JOIN = """ FROM store.catalog_effective_v1 p
  JOIN store.storefront_shared_stock_v1 s USING(ean)
  JOIN store.catalog_prices r USING(ean) """
@@ -82,6 +75,7 @@ def recent_publication(value):
 
 def public_item(row, detail=False):
     c = row["card"]
+    category, carrier, box_set = resolve(row['ean'],c)
     urls = list(dict.fromkeys(u for x in (c.get("images") or []) if (u := image_url(x))))
     primary = image_url(c.get("primary_image")) or (urls[0] if urls else None)
     if row["status"] != "MATCH":
@@ -91,7 +85,9 @@ def public_item(row, detail=False):
     out = {
         "ean": row["ean"], "name": c["name"], "artist": public_text(c.get("artist")),
         "display": display_name(c["name"], public_text(c.get("artist"))),
-        "media": public_text(c.get("media")), "category": row["category"],
+        "media": public_text(c.get("media")), "category": category,
+        "display_media": LABELS.get(carrier, carrier or public_text(c.get("media"))),
+        "carrier_label": carrier, "box_set": box_set,
         "edition": public_text(c.get("edition")), "image": primary,
         "price_minor": price, "currency": "RUB",
         "price_status": "available" if price is not None else "unavailable",
@@ -110,7 +106,7 @@ def public_item(row, detail=False):
             out[key] = value if type(value) in (str, int, float) else None
     return out
 
-COLS = "p.ean,p.card,s.quantity,s.source_updated_at,r.amount_minor,r.status," + CATEGORY + " AS category," + CONFIRMATION_SQL + " AS stock_confirmation_required"
+COLS = "p.ean,p.card,s.quantity,s.source_updated_at,r.amount_minor,r.status," + CONFIRMATION_SQL + " AS stock_confirmation_required"
 
 SEARCH_TEXT = """regexp_replace(translate(lower(concat_ws(' ', p.ean,
     p.card->>'name', p.card->>'artist', p.card->>'media', p.card->>'edition',
@@ -137,7 +133,7 @@ def filters(q, category, in_stock, max_price_minor, edition="all"):
         parts.append(":edition_name = ANY(regexp_split_to_array(lower(btrim(coalesce(p.card->>'edition',''))), '[[:space:]]*[;,|·][[:space:]]*'))")
         params["edition_name"] = {"import":"импортное", "russian":"российское"}[edition]
     if category != "all":
-        parts.append("(" + CATEGORY + ") = :category")
+        parts.append("p.ean = ANY(CAST(:category_eans AS text[]))")
         params["category"] = category
     if in_stock:
         parts.append("s.quantity > 0")
@@ -188,6 +184,15 @@ def artists(response: Response):
             item["count"] += 1
         return {"items": sorted(result.values(), key=lambda item: artist_key(item["name"])), "total": len(result)}
 
+# Keep the filter, totals and both public/admin cards on the same resolver.
+# Project only format metadata, excluding descriptions and image galleries.
+FORMAT_COLUMNS = ", ".join("p.card->'" + key + "' AS " + key for key in KEYS)
+
+def category_rows(conn, join):
+    for row in conn.execute(text("SELECT p.ean, " + FORMAT_COLUMNS + join)).mappings():
+        yield row['ean'], resolve(row['ean'],row)[0]
+
+
 def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False):
     args = {**params, "limit": limit, "offset": offset}
     join = JOIN
@@ -200,6 +205,9 @@ def catalog_page(conn, where, params, sort, limit, offset, include_hidden=False)
         join = JOIN.replace("store.catalog_effective_v1",relation)
         cols += ",p.hidden,p.revision"
         where = where.replace("store.catalog_effective_v1",relation)
+    if "category" in args:
+        category = args.pop("category")
+        args["category_eans"] = [ean for ean, k in category_rows(conn,join) if k == category]
     if "patterns" in params:
         clause = "(CASE WHEN EXISTS (SELECT 1 FROM " + relation + " exact WHERE exact.ean = :exact_query) THEN p.ean = :exact_query ELSE " + SEARCH_TEXT + " LIKE ALL(CAST(:patterns AS text[])) END)"
         if where.count(clause) != 1:
@@ -286,7 +294,7 @@ def summary(response: Response):
             max(r.amount_minor) FILTER (WHERE r.status = 'MATCH') AS max_price_minor,
             min(s.source_updated_at) AS oldest_stock_as_of,
             max(s.source_updated_at) AS newest_stock_as_of""" + JOIN)).mappings().one())
-        categories = dict(conn.execute(text("SELECT " + CATEGORY + " AS category, count(*)" + JOIN + " GROUP BY 1")).all())
+        categories = dict(Counter(k for _, k in category_rows(conn,JOIN)))
         imported = conn.execute(text("SELECT max(imported_at) FROM store.catalog_imports")).scalar_one()
         return {**totals, "categories": categories, "imported_at": imported,
                 "data_mode": "shared", "sales_enabled": False}

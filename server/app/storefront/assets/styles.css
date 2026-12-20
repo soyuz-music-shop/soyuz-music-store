@@ -715,3 +715,5 @@ html, body { max-width: 100%; }
 .about-copy .about-label-link { color: var(--gold); text-decoration: underline; text-underline-offset: .18em; }
 .filter-group h3 .label-filter-heading { display: block; margin: 0; font-size: inherit; }
 .label-filter { width: 100%; min-width: 0; margin: 0; padding: 10px 24px 10px 12px; border-radius: 10px; text-overflow: ellipsis; font-size: 13px; }
+
+.chips .box-set-chip { background:#151412; border-color:#151412; color:#fff; font-weight:700; white-space:nowrap; }

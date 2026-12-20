@@ -52,8 +52,7 @@ import {mountBasketUI} from './basket-ui.js?v=423a-orders';
     copy.append(make('h3','',name.artist));if(name.title)copy.append(make('h4','',name.title));
     const fav=make('button','favorite-button');basketUI.bindFavorite(fav,x.ean);row.append(copy,fav);info.append(row);
     const details=make('p','album-details'+(name.details?'':' empty'),name.details||'');if(!name.details)details.setAttribute('aria-hidden','true');info.append(details);
-    const carrier={vinyl:'LP',cd:'CD',tape:'MC',book:'Книга',movie:'Фильм'}[x.category]||x.media;
-    if(carrier){const chips=make('div','chips');chips.append(make('span','',carrier));info.append(chips);}
+    addFormats(info,x);
     const pr=make('div','price-row');pr.append(make('span','price',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),availability(x)));info.append(pr);appendStockConfirmation(info,x,x.in_stock_at_snapshot);
     const buy=make('button','buy-button',x.in_stock_at_snapshot?'В корзину':'Сообщить о поступлении');if(x.in_stock_at_snapshot===false)notificationUI.bindWaitlist(buy,x);else basketUI.bindBuy(buy,x);info.append(buy);
     el.append(cover,info);
@@ -147,7 +146,14 @@ function displayName(x){
     if(x.display && ['artist','title','details'].every(k=>typeof x.display[k]==='string'))return x.display;
     return {artist:String(x.name||''),title:'',details:''};
   }
-  const categories={vinyl:'Винил',cd:'CD',tape:'Кассета',book:'Книга',movie:'Фильм',other:'Товар'};
+  function addFormats(info,x){
+    if(!x.carrier_label && !x.box_set)return;
+    const chips=make('div','chips');
+    if(x.carrier_label)chips.append(make('span','',x.carrier_label));
+    if(x.box_set)chips.append(make('span','box-set-chip','Box Set'));
+    info.append(chips);
+  }
+  const categories={vinyl:'Винил',cd:'CD',tape:'Кассета',book:'Книга',movie:'DVD / Blu-ray',other:'Товар'};
   const detailMoney=v=>Number.isSafeInteger(v)&&v>=0?new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',minimumFractionDigits:v%100?2:0,maximumFractionDigits:2}).format(v/100):'Цена уточняется';
   async function openDetail(ean){
     const seq=++detailSeq;detail.replaceChildren(make('p','loading','Загружаем карточку…'));
@@ -173,6 +179,7 @@ function displayName(x){
       info.append(make('p','eyebrow',categories[x.category]||'Товар'),make('h2','',name.artist));
       if(name.title)info.append(make('p','detail-title',name.title));
       if(name.details)info.append(make('p','album-details detail-name-details',name.details));
+      addFormats(info,x);
       const pr=make('div','detail-price-row');
       pr.append(make('strong','',detailMoney(x.price_minor)),make('span','stock'+(x.in_stock_at_snapshot?'':' out'),availability(x)));
       info.append(pr);
@@ -182,7 +189,7 @@ function displayName(x){
       info.append(actions);
       const description=descriptionHtml(x.description);
       const specs=make('dl','detail-specs');
-      for(const [key,label] of Object.entries({ean:'EAN',artist:'Исполнитель',media:'Носитель',edition:'Издание',genre:'Жанр',publisher:'Издатель',country:'Страна',year:'Год',media_qty:'Количество носителей',packaging:'Упаковка',vinyl_color:'Цвет',catalog_number:'Каталожный номер'})){
+      for(const [key,label] of Object.entries({ean:'EAN',artist:'Исполнитель',display_media:'Носитель',edition:'Издание',genre:'Жанр',publisher:'Издатель',country:'Страна',year:'Год',media_qty:'Количество носителей',packaging:'Упаковка',vinyl_color:'Цвет',catalog_number:'Каталожный номер'})){
         if(x[key]!==null&&x[key]!==undefined&&x[key]!==''){const row=make('div');row.append(make('dt','',label),make('dd','',x[key]));specs.append(row);}
       }
       const tabs=make('div','detail-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Информация о товаре');
