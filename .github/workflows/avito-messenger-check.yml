@@ -63,25 +63,28 @@ jobs:
             const base='/messenger/v2/accounts/'+me+'/chats?chat_types=u2i,u2u&limit=100&offset=';
             const recent=new Set();
             async function list(){
-              let prev=Infinity,seen=new Set(),ok=false,offset=0;
-              for(let i=0;i<11;i++){
+              let seen=new Set(),ok=false,offset=0,past=0,active=[];
+              const scan=[];report.scans??=[];report.scans.push(scan);
+              for(let i=0;i<10;i++){
                 const data=await api(base+offset);report.pages++;
                 if(!Array.isArray(data.chats))throw new Error('shape');
                 let old=0;
                 for(const row of data.chats){
                   if(!row.id)throw new Error('nochat');
                   const t=ts(row.updated??row.last_message?.created??row.created);
-                  if(t>prev)report.drift++;
-                  prev=t;
+                  
                   if(seen.has(row.id))report.drift++;
                   seen.add(row.id);
-                  if(Math.max(t,Number(row.last_message?.created||0))>=start)recent.add(row.id);else old++;
+                  const last=Number(row.last_message?.created||0);
+                  if(Math.max(t,last)>=start){recent.add(row.id);active.push(row.id);}else old++;
                 }
                 offset+=data.chats.length;
-                if(data.chats.length===0||old===data.chats.length||data.chats.length<100&&old>0){ok=true;break;}
+                scan.push([data.chats.length,data.chats.length-old]);
+                past=old===data.chats.length?past+1:0;
+                if(data.chats.length<100||past>=3){ok=true;break;}
                 await sleep(250);
               }
-              return ok;
+              return {ok,active:new Set(active)};
             }
             const done=await list();
             async function messages(chatId){
@@ -104,7 +107,15 @@ jobs:
                   const direction=sys?2:type==='deleted'?3:mine&&m.direction!=='in'?1:!mine&&m.author_id&&m.direction!=='out'?0:4;
                   const kind=type==='text'?0:type==='image'?1:type==='voice'?2:3;
                   const feedback=sys&&/оставьте отзыв о покупателе|оценить покупателя/iu.test(m.content?.text||'');
-                  chain.push([t-start,direction,kind,feedback?1:0]);
+                  let flag=feedback?1:0;
+                  if(direction===1 && kind===0){
+                    const normalized=String(m.content?.text||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
+                    const digest=c.createHash('sha256').update(normalized).digest('hex');
+                    const hit=["2f0d5d9631db3f84ba671482ebe6fbb75960f11d1d858dca7b5a382825296ed6","a6db5575baed3440bfc5752fef313a7990e58698583d197d853678aa00172d0c"].indexOf(digest);
+                    if(hit!==-1)flag=2+hit;
+                    if(/^благодаримзазаказ$|^спасибозазаказ$/.test(normalized))flag=4;
+                  }
+                  chain.push([t-start,direction,kind,flag]);
                 }
                 offset+=ms.length;
                 if(ms.length<100||prev<start)return chain.reverse();
@@ -125,7 +136,9 @@ jobs:
             const before=new Set(recent);
             const second=await list();
             await processChats([...recent].filter(id=>!before.has(id)));
-            report.coverage=done&&second&&report.issues.length===0&&report.drift===0;
+            report.dropped=[...done.active].filter(x=>!second.active.has(x)).length;
+            report.added=[...second.active].filter(x=>!done.active.has(x)).length;
+            report.coverage=done.ok&&second.ok&&report.issues.length===0&&report.drift===0&&report.dropped===0;
           }
           run().catch(e=>{report.issues.push(fault(e));process.exitCode=1;}).finally(seal);
           NODE
