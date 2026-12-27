@@ -64,14 +64,57 @@ test('only current system invitations for buyer reviews qualify', async () => {
   }
 });
 
-test('only matching completed orders with explicit safety facts qualify', async () => {
-  for (const patch of [{ completed: false }, { completed: undefined }, { returned: true },
-    { disputed: true }, { cancelled: true }, { returned: undefined }, { disputed: undefined },
-    { cancelled: undefined }, { id: 'other' }, { seller: 'other' }, { buyer: 'other' }]) {
+test('a live platform invitation is sufficient when order details are unavailable', async () => {
+  for (const [label, lookup] of [
+    ['missing method', undefined],
+    ['no match', async () => null],
+    ['unavailable', async () => ({ state: 'unavailable' })],
+    ['unknown status', async () => ({ seller: 's', buyer: 'b', id: 'o', status: 'unknown' })],
+    ['completion unconfirmed', async () => ({ seller: 's', buyer: 'b', id: 'o', completed: false })],
+    ['timeout', async () => { throw new Error('timeout'); }],
+  ]) {
+    const { invite, api, calls } = fixture();
+    if (lookup) api.order = lookup;
+    else delete api.order;
+    assert.equal(await processReview(invite, api), 'submitted', label);
+    assert.equal(calls.posts.length, 1, label);
+    assert.equal(calls.lookups, 2, label);
+    assert.equal(calls.messages, 0, label);
+  }
+});
+
+test('explicit disputes, cancellations, returns and mismatched orders block submission', async () => {
+  for (const patch of [{ returned: true }, { disputed: true }, { cancelled: true },
+    { id: 'other' }, { seller: 'other' }, { buyer: 'other' }]) {
     const { invite, api, order, calls } = fixture();
     Object.assign(order, patch);
     assert.equal(await processReview(invite, api), 'held', JSON.stringify(patch));
     assert.equal(calls.posts.length, 0);
+  }
+});
+
+test('a return discovered after the claim blocks a previously eligible invitation', async () => {
+  const { invite, order, api, calls } = fixture();
+  const claimOnce = api.claimOnce;
+  api.claimOnce = async key => {
+    order.returned = true;
+    return claimOnce(key);
+  };
+  assert.equal(await processReview(invite, api), 'held');
+  assert.equal(calls.posts.length, 0);
+});
+
+test('an order lookup failure cannot waive the independent prior review check', async () => {
+  for (const result of [null, { state: 'absent' }, new Error('timeout')]) {
+    const { invite, api, calls } = fixture();
+    delete api.order;
+    api.lookup = async () => {
+      if (result instanceof Error) throw result;
+      return result;
+    };
+    assert.equal(await processReview(invite, api), 'held');
+    assert.equal(calls.posts.length, 0);
+    assert.equal(calls.messages, 0);
   }
 });
 

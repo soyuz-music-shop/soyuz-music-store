@@ -9,9 +9,22 @@ function current(i, api) {
     now < i.expires;
 }
 
-function confirmedOrder(i, order) {
-  return parties(i, order) && order.id === i.order && order.completed === true &&
-    order.returned === false && order.disputed === false && order.cancelled === false;
+// The seller authorizes a positive review on an authentic live invitation.
+// Order details can veto a conflicting invitation; missing details do not.
+const excluded = value => value?.returned === true || value?.disputed === true ||
+  value?.cancelled === true || value?.canceled === true ||
+  ['returned', 'disputed', 'cancelled', 'canceled', 'refunded'].includes(value?.status);
+
+async function conflicts(i, api) {
+  if (excluded(i)) return true;
+  if (typeof api.order !== 'function') return false;
+  let order;
+  try { order = await api.order(i); }
+  catch { return false; }
+  if (order == null) return false;
+  return excluded(order) || (order.id != null && order.id !== i.order) ||
+    (order.seller != null && order.seller !== i.seller) ||
+    (order.buyer != null && order.buyer !== i.buyer);
 }
 
 // Called only by the seller's authenticated adapter. One durable unique claim per
@@ -25,23 +38,22 @@ export async function processReview(input, api) {
   const i = Object.freeze({ ...input });
   let operation;
   try {
-    if (!current(i, api)) return 'held';
+    if (!current(i, api) || excluded(i) || i.revoked === true) return 'held';
+    if (i.reviewed === true) return 'existing';
     const text = api.authorizedText;
     if (!valid(text) || typeof api.publishBuyerReview !== 'function' ||
-        typeof api.lookup !== 'function' || typeof api.claimOnce !== 'function' ||
-        typeof api.order !== 'function') return 'manual';
-    if (!confirmedOrder(i, await api.order(i))) return 'held';
+        typeof api.lookup !== 'function' || typeof api.claimOnce !== 'function') return 'manual';
+    if (await conflicts(i, api)) return 'held';
     const prior = await api.lookup(i);
-    if (!matches(i, prior)) return 'held';
+    if (!matches(i, prior) || excluded(prior) || prior.revoked === true) return 'held';
     if (['submitted', 'published', 'existing'].includes(prior.state)) return 'existing';
     if (prior.state !== 'absent' || !current(i, api)) return 'held';
     operation = Object.freeze({ seller: i.seller, order: i.order, buyer: i.buyer,
       invitation: i.id, rating: 5, text });
     const key = JSON.stringify(['buyer-review', i.seller, i.order]);
     if (await api.claimOnce(key) !== true) return 'pending';
-    // Recheck the deal and deadline after locking. Never infer completion from
-    // the invitation itself. Positive reviews cannot be issued on returns.
-    if (!confirmedOrder(i, await api.order(i)) || !current(i, api)) return 'held';
+    // Recheck newly reported exceptions and deadline after claiming the target.
+    if (await conflicts(i, api) || !current(i, api)) return 'held';
   } catch { return 'held'; }
   try {
     const receipt = await api.publishBuyerReview(operation);
