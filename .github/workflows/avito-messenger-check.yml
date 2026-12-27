@@ -1,8 +1,8 @@
-name: Avito delivery gate tests
+name: Avito delivery and buyer review tests
 on:
   push:
     branches: ['ops/avito-messenger-check-20261227']
-    paths: ['.github/workflows/avito-messenger-check.yml', 'ops/avito/delivery-gate*.mjs']
+    paths: ['.github/workflows/avito-messenger-check.yml', 'ops/avito/*-gate*.mjs']
 permissions:
   contents: read
 jobs:
@@ -14,4 +14,4 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: ops/avito
-      - run: node --test ops/avito/delivery-gate.test.mjs
+      - run: node --test ops/avito/*-gate.test.mjs
