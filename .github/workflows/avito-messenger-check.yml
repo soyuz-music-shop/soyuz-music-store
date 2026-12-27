@@ -23,7 +23,7 @@ jobs:
           const cutoff = Math.min(start+86400,Math.floor(Date.now()/1000));
           const sleep = n=>new Promise(r=>setTimeout(r,n));
           const endpoint = 'https://api.avito.ru';
-          const report = {start,cutoff,coverage:false,pages:0,types:{},rows:[],issues:[],drift:0};
+          const report = {stamps:[],start,cutoff,coverage:false,pages:0,types:{},rows:[],issues:[],drift:0};
           let token;
           async function api(path, body) {
             const h={Accept:'application/json'};
@@ -81,7 +81,7 @@ jobs:
                 offset+=data.chats.length;
                 scan.push([data.chats.length,data.chats.length-old]);
                 past=old===data.chats.length?past+1:0;
-                if(data.chats.length<100||past>=3){ok=true;break;}
+                if(data.chats.length<100||past>=4){ok=true;break;}
                 await sleep(250);
               }
               return {ok,active:new Set(active)};
@@ -111,8 +111,7 @@ jobs:
                   if(direction===1 && kind===0){
                     const normalized=String(m.content?.text||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
                     const digest=c.createHash('sha256').update(normalized).digest('hex');
-                    const hit=["2f0d5d9631db3f84ba671482ebe6fbb75960f11d1d858dca7b5a382825296ed6","a6db5575baed3440bfc5752fef313a7990e58698583d197d853678aa00172d0c"].indexOf(digest);
-                    if(hit!==-1)flag=2+hit;
+                    report.stamps.push([t-start, digest.slice(0,32)]);
                     if(/^благодаримзазаказ$|^спасибозазаказ$/.test(normalized))flag=4;
                   }
                   chain.push([t-start,direction,kind,flag]);
