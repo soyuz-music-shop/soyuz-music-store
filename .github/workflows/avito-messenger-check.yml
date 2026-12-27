@@ -1,143 +1,17 @@
-name: Avito integration check
+name: Avito delivery gate tests
 on:
   push:
     branches: ['ops/avito-messenger-check-20261227']
-    paths: ['.github/workflows/avito-messenger-check.yml']
-permissions: {}
+    paths: ['.github/workflows/avito-messenger-check.yml', 'ops/avito/delivery-gate*.mjs']
+permissions:
+  contents: read
 jobs:
-  read-access:
-    if: github.repository == 'soyuz-music-shop/soyuz-music-store' && github.run_attempt == 1
+  tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 3
     steps:
-      - name: Read Avito activity and encrypt anonymous delivery indicators
-        shell: bash
-        env:
-          AVITO_CLIENT_ID: ${{ secrets.AVITO_CLIENT_ID }}
-          AVITO_CLIENT_SECRET: ${{ secrets.AVITO_CLIENT_SECRET }}
-        run: |
-          node - <<'NODE'
-          const c = require('node:crypto'), z = require('node:zlib');
-          const recipient = c.createPublicKey({key:Buffer.from('MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4pXnmQFrpjhhTDBKcHs+vu/ycen2g3M6mJiOWFHWyedyCx2/WqbMRWOrxm6QuwgFdvhmeMliZ5OBqVtvUruy3i6ASurr1CcOg4eQJP3fF4Hvx/AshMt/aLMpy+wnCPBQrcZblNUpTyZ3K0SniUIXEsTq8EDbiaFwAnJwcuN1uqyubT4AuybErRMdC78dfSSx5jBL8GlH2M9cNffLbh1iiwEQ1oZzKhczD1eoFu6Ji1k4BwkUCeDLkBWKRc4avWRWzZlsRcs2K6jV0iyLO+W1sbLaF8HP50YXyxQq0chmm/N0JHwp6ofapyH7C5QiACdN/ON3ex4Qf5KApASh9YsP4I/YLXVGG3lzBdJS7Lj+6jeUcH66axT/DD/xbZmH0D5MToDuv0xUae5SFFGvvEYwGtLqF8IOavp+vduS2J26AaPEJJX+Yp2ajJxYTQJgq8Hn1hx5NFehrfSskll42q6ffpu9OyYi/adDySVdmKiq1tZ+saKk2ejXy+yugtBwJZ2/AgMBAAE=','base64'),format:'der',type:'spki'});
-          const start = Date.parse("2026-12-27T00:00:00+03:00")/1000;
-          const cutoff = Math.min(start+86400,Math.floor(Date.now()/1000));
-          const sleep = n=>new Promise(r=>setTimeout(r,n));
-          const endpoint = 'https://api.avito.ru';
-          const report = {stamps:[],start,cutoff,coverage:false,pages:0,types:{},rows:[],issues:[],drift:0};
-          let token;
-          async function api(path, body) {
-            const h={Accept:'application/json'};
-            if(token) h.Authorization='Bearer '+token;
-            for(let i=0;i<4;i++){
-              const r=await fetch(endpoint+path,{method:body?'POST':'GET',headers:h,body,redirect:'error',signal:AbortSignal.timeout(15000)});
-              if((r.status===429||r.status>=500)&&i<3){
-                const seconds=Number(r.headers.get('Retry-After'))||2**i;
-                await r.body?.cancel(); await sleep(Math.min(30,seconds)*1000);continue;
-              }
-              if(!r.ok) throw new Error('HTTP'+r.status);
-              return await r.json();
-            }
-          }
-          function ts(x){
-            const n=Number(x);
-            if(!Number.isFinite(n)||n<1)throw new Error('date');
-            return Math.floor(n>1e11?n/1000:n);
-          }
-          const fault=e=>/^(HTTP\d{3}|date|shape|pagination|owner|nochat|order|scope|direction|incomplete)$/.test(e?.message)?e.message:'other';
-          function seal(){
-            // Only anonymous per-conversation time series, not IDs, content, links or user attributes.
-            const key=c.randomBytes(32),nonce=c.randomBytes(12);
-            const enc=c.createCipheriv('aes-256-gcm',key,nonce);
-            const wrapped=c.publicEncrypt({key:recipient,oaepHash:'sha256'},key);
-            const data=z.deflateSync(JSON.stringify(report));
-            const packet=Buffer.concat([wrapped,nonce,enc.update(data),enc.final(),enc.getAuthTag()]).toString('base64');
-            console.log('SEALED_SERIES '+packet);
-          }
-          async function run(){
-            if(cutoff<=start||Date.now()/1000>start+86400*2)throw new Error('scope');
-            const cred = new URLSearchParams({grant_type:'client_credentials',client_id:process.env.AVITO_CLIENT_ID,client_secret:process.env.AVITO_CLIENT_SECRET});
-            token=(await api('/token',cred)).access_token;
-            if(!token) throw new Error('owner');
-            const me=(await api('/core/v1/accounts/self')).id;
-            if(!Number.isSafeInteger(Number(me))||!Number(me))throw new Error('owner');
-            const base='/messenger/v2/accounts/'+me+'/chats?chat_types=u2i,u2u&limit=100&offset=';
-            const recent=new Set();
-            async function list(){
-              let seen=new Set(),ok=false,offset=0,past=0,active=[];
-              const scan=[];report.scans??=[];report.scans.push(scan);
-              for(let i=0;i<10;i++){
-                const data=await api(base+offset);report.pages++;
-                if(!Array.isArray(data.chats))throw new Error('shape');
-                let old=0;
-                for(const row of data.chats){
-                  if(!row.id)throw new Error('nochat');
-                  const t=ts(row.updated??row.last_message?.created??row.created);
-                  
-                  if(seen.has(row.id))report.drift++;
-                  seen.add(row.id);
-                  const last=Number(row.last_message?.created||0);
-                  if(Math.max(t,last)>=start){recent.add(row.id);active.push(row.id);}else old++;
-                }
-                offset+=data.chats.length;
-                scan.push([data.chats.length,data.chats.length-old]);
-                past=old===data.chats.length?past+1:0;
-                if(data.chats.length<100||past>=4){ok=true;break;}
-                await sleep(250);
-              }
-              return {ok,active:new Set(active)};
-            }
-            const done=await list();
-            async function messages(chatId){
-              const chain=[],ids=new Set();
-              let offset=0,prev=Infinity;
-              for(let i=0;i<11;i++){
-                const path='/messenger/v3/accounts/'+me+'/chats/'+encodeURIComponent(chatId)+'/messages/?limit=100&offset='+offset;
-                const data=await api(path);
-                const ms=Array.isArray(data)?data:data.messages;
-                if(!Array.isArray(ms))throw new Error('shape');
-                for(const m of ms){
-                  if(!m.id||ids.has(m.id))throw new Error('pagination');
-                  ids.add(m.id);
-                  const t=ts(m.created);
-                  if(t>prev)throw new Error('order');
-                  prev=t;if(t<start||t>=cutoff)continue;
-                  const type=String(m.type||'other');
-                  const sys=type==='system'||String(m.author_id)==='0';
-                  const mine=String(m.author_id)===String(me);
-                  const direction=sys?2:type==='deleted'?3:mine&&m.direction!=='in'?1:!mine&&m.author_id&&m.direction!=='out'?0:4;
-                  const kind=type==='text'?0:type==='image'?1:type==='voice'?2:3;
-                  const feedback=sys&&/оставьте отзыв о покупателе|оценить покупателя/iu.test(m.content?.text||'');
-                  let flag=feedback?1:0;
-                  if(direction===1 && kind===0){
-                    const normalized=String(m.content?.text||'').toLowerCase().replace(/ё/g,'е').replace(/[^а-яa-z0-9]/g,'');
-                    const digest=c.createHash('sha256').update(normalized).digest('hex');
-                    report.stamps.push([t-start, digest.slice(0,32)]);
-                    if(/^благодаримзазаказ$|^спасибозазаказ$/.test(normalized))flag=4;
-                  }
-                  chain.push([t-start,direction,kind,flag]);
-                }
-                offset+=ms.length;
-                if(ms.length<100||prev<start)return chain.reverse();
-                await sleep(200);
-              }
-              throw new Error('pagination');
-            }
-            async function processChats(ids){
-              for(const id of ids){
-                await sleep(430);
-                try{
-                  const chain=await messages(id);
-                  if(chain.length)report.rows.push(chain);
-                }catch(e){report.issues.push(fault(e));if(report.issues.length>=4)throw e;}
-              }
-            }
-            await processChats([...recent]);
-            const before=new Set(recent);
-            const second=await list();
-            await processChats([...recent].filter(id=>!before.has(id)));
-            report.dropped=[...done.active].filter(x=>!second.active.has(x)).length;
-            report.added=[...second.active].filter(x=>!done.active.has(x)).length;
-            report.coverage=done.ok&&second.ok&&report.issues.length===0&&report.drift===0&&report.dropped===0;
-          }
-          run().catch(e=>{report.issues.push(fault(e));process.exitCode=1;}).finally(seal);
-          NODE
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ops/avito
+      - run: node --test ops/avito/delivery-gate.test.mjs
