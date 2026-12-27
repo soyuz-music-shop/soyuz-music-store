@@ -1,0 +1,53 @@
+name: Avito integration check
+on:
+  push:
+    branches: ['ops/avito-messenger-check-20261227']
+    paths: ['.github/workflows/avito-messenger-check.yml']
+permissions: {}
+jobs:
+  read-access:
+    if: github.repository == 'soyuz-music-shop/soyuz-music-store' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify read access without logging account or chat data
+        shell: bash
+        env:
+          AVITO_CLIENT_ID: ${{ secrets.AVITO_CLIENT_ID }}
+          AVITO_CLIENT_SECRET: ${{ secrets.AVITO_CLIENT_SECRET }}
+        run: |
+          python3 -I - <<'PY'
+          import json, os, sys, urllib.parse, urllib.request, urllib.error
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          def check():
+              key = os.getenv('AVITO_CLIENT_ID')
+              secret = os.getenv('AVITO_CLIENT_SECRET')
+              if not key or not secret:
+                  sys.exit('Integration is not configured')
+              http = urllib.request.build_opener(NoRedirect)
+              def api(path, body=None, token=None):
+                  hdr = {'Accept':'application/json'}
+                  if token:
+                      hdr['Authorization'] = 'Bearer ' + token
+                  data = urllib.parse.urlencode(body).encode() if body else None
+                  req = urllib.request.Request('https://api.avito.ru' + path, data=data, headers=hdr)
+                  with http.open(req, timeout=15) as result:
+                      return json.load(result)
+              auth = api('/token', {'grant_type':'client_credentials','client_id':key,'client_secret':secret})
+              bearer = auth['access_token']
+              user = int(api('/core/v1/accounts/self', token=bearer)['id'])
+              chats = api(f'/messenger/v2/accounts/{user}/chats?limit=1&offset=0', token=bearer)
+              if not isinstance(chats.get('chats'), list):
+                  sys.exit('Unexpected response type')
+              print('Read check passed')
+          try:
+              check()
+          except urllib.error.HTTPError as ex:
+              sys.exit(f'Integration returned HTTP {ex.code}')
+          except Exception:
+              sys.exit('Read check unavailable')
+          PY
