@@ -663,11 +663,11 @@ def format_for(category, specs, name):
     return {"vinyl": "LP", "tape": "MC", "cd": "CD", "book": "Книга", "movie": "Видео"}.get(category, "")
 
 
-def all_product_ids():
+def all_product_ids(visibility="ALL"):
     product_ids = []
     last_id = ""
     while True:
-        payload = {"filter": {"visibility": "ALL"}, "limit": 1000, "last_id": last_id}
+        payload = {"filter": {"visibility": visibility}, "limit": 1000, "last_id": last_id}
         result = post("/v3/product/list", payload).get("result") or {}
         items = result.get("items") or []
         product_ids.extend(int(item["product_id"]) for item in items if item.get("product_id"))
@@ -691,13 +691,13 @@ def product_info(product_ids):
     return info
 
 
-def product_attributes(product_ids):
+def product_attributes(product_ids, visibility="ALL"):
     attributes = {}
     for product_batch in batches(product_ids, 1000):
         last_id = ""
         while True:
             payload = {
-                "filter": {"product_id": [str(value) for value in product_batch], "visibility": "ALL"},
+                "filter": {"product_id": [str(value) for value in product_batch], "visibility": visibility},
                 "limit": 1000,
                 "last_id": last_id,
                 "sort_dir": "ASC",
@@ -868,6 +868,24 @@ def restore_source_fields(products, info, attributes, codes):
     return stats
 
 
+def read_barcode_sources():
+    """Include archived metadata only during a barcode audit, never in the sales/stock feed."""
+    ids = all_product_ids()
+    info, attributes = product_info(ids), product_attributes(ids)
+    if not ids or not info or not attributes:
+        raise ValueError("Empty Seller response")
+    seen = set(ids)
+    archive_ids = [i for i in all_product_ids("ARCHIVED") if i not in seen]
+    archived = product_info(archive_ids) if archive_ids else {}
+    other = product_attributes(archive_ids, "ARCHIVED") if archive_ids else {}
+    reused = info.keys() & archived.keys()
+    # Never choose between two products using the same address.
+    combined = {**info, **archived}
+    for key in reused:
+        combined.pop(key)
+    return combined, {**attributes, **other}, set(archived) - reused
+
+
 def restore_only():
     """Read Seller catalogue data only. No prices, stock, orders, messages or other services."""
     if not CLIENT_ID or not API_KEY:
@@ -875,12 +893,12 @@ def restore_only():
     products = json.loads(CATALOG.read_text(encoding="utf-8"))
     if any("shadowCatalogVersion" in p or p.get("source") == "shadow" for p in products):
         raise ValueError("Expected the static Pages catalog")
-    ids = all_product_ids()
-    info, attributes = product_info(ids), product_attributes(ids)
-    if not ids or not info or not attributes:
-        raise ValueError("Empty Seller response")
+    info, attributes, archived = read_barcode_sources()
     codes = seller_barcodes(info, attributes)
     stats = restore_source_fields(products, info, attributes, codes)
+    archive_codes = {codes[k] for k in archived if k in codes}
+    matches = [p for p in products if product_ean(p) in archive_codes]
+    print("Archive EAN matches:", len(matches), "shown as available:", sum(bool(p.get("available")) for p in matches))
     before = json.loads(CATALOG.read_text(encoding="utf-8"))
     for old, new in zip(before, products, strict=True):
         if old == new:

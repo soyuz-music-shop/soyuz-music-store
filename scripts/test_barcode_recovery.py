@@ -71,7 +71,7 @@ class BarcodeRepair(unittest.TestCase):
                  patch.multiple(sync, ROOT=root, CATALOG=catalog, CLIENT_ID="offline", API_KEY="offline",
                                 stock_map=forbidden, load_projection=forbidden,
                                 notify_waitlist=forbidden, notify_newsletter=forbidden, post=forbidden,
-                                all_product_ids=lambda:[31], product_info=lambda ids:{self.offer:self.item},
+                                all_product_ids=lambda *args:[31], product_info=lambda ids:{self.offer:self.item},
                                 product_attributes=lambda ids:{self.offer:self.attrs}):
                 sync.main()
                 after = json.loads(catalog.read_text())
@@ -85,4 +85,17 @@ class BarcodeRepair(unittest.TestCase):
                 self.assertFalse(sync.barcode_refresh_requested())
                 os.environ["GITHUB_EVENT_NAME"]="schedule"
                 self.assertFalse(sync.barcode_refresh_requested())
+
+    def test_archive_is_read_only_for_missing_metadata(self):
+        closed = dict(self.item, id=43, offer_id="old", barcodes=["0005"])
+        data = {31: self.item, 43: closed}
+        with patch.object(sync, "all_product_ids", side_effect=[[31], [31, 43]]), \
+             patch.object(sync, "product_info", side_effect=lambda ids:{data[i]["offer_id"]: data[i] for i in ids}), \
+             patch.object(sync, "product_attributes", side_effect=[{self.offer:self.attrs}, {"old":closed}]) as reads:
+            info, attrs, archived = sync.read_barcode_sources()
+            reads.assert_called_with([43], "ARCHIVED")
+            self.assertEqual(archived, {"old"})
+            old = dict(self.old, id="old", stock=0, available=False)
+            self.assertEqual(self.repair([old], info, attrs)["restored"], 1)
+            self.assertEqual((old["ean"], old["stock"], old["available"]), ("0005", 0, False))
 
