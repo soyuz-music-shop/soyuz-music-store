@@ -3,13 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "Тест выбора доставки без оплаты"
+        description: "Тест выбора доставки без оплаты — только сверка"
         required: true
         default: status
         type: choice
         options:
           - status
-          - create
 
 permissions:
   contents: read
@@ -40,53 +39,5 @@ jobs:
           OZON_PAY_TEST_SECRET_KEY: ${{ secrets.OZON_PAY_TEST_SECRET_KEY }}
           OZON_TEST_CONFIRMED: "YES"
           OZON_TEST_ID: "e87ed780-6b65-4e81-ad1f-08be37375fa6"
-          OP: ${{ inputs.operation }}
         shell: bash
-        run: |
-          set -euo pipefail
-          umask 077
-          trap 'rm -f -- "$RUNNER_TEMP/ozon-order.json"' EXIT
-          python3 -m scripts.ozon_delivery_probe "$OP"
-          if [[ -f "$RUNNER_TEMP/ozon-order.json" ]]; then
-            cat > "$RUNNER_TEMP/recipient.pem" <<'PEM'
-          -----BEGIN CERTIFICATE-----
-          MIIEJzCCAo+gAwIBAgIUDGq5iK7tQ9iP3OqZ1u+vEM90qJ8wDQYJKoZIhvcNAQEL
-          BQAwIzEhMB8GA1UEAwwYU09ZVVogVGVzdCBkZWxpdmVyeSBvbmx5MB4XDTI2MTIy
-          OTEzMjczMVoXDTI2MTIzMDEzMjczMVowIzEhMB8GA1UEAwwYU09ZVVogVGVzdCBk
-          ZWxpdmVyeSBvbmx5MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv1Lj
-          AIQw0oroosdbiQ9KnkUvgg0qyF+Zya6U2s9x8YrEzudA4nXeS4NswSchG0mBwM3X
-          N5+Y+4RZJPcmcqEWLVSBw9Z+MwDO6aCmbnNs1zGrYVAQFjH/HX3w4BugirGyOiqQ
-          rLQsblHI0Rplk6mp5R8C3CG7N4h0MexBozP7hMa7uTAaAELumwOBlJbVtf2FfZJB
-          BjLk+j+HOWU30urzmDx34a22nV0CSUCLkdkzGmhELwyS8yWRl14vb/mkEjE2ITcR
-          DF3Ftz78yxEbt2jnXYtPFR5mffAQoh+Zy1U0d/MtCwR6Jfiw3vlHE6LhWLWFM4Bg
-          /vLsW3neuemIlBQoRR3cT6sLrAzmto3pak8bEH1h3CAOnOMKl/vwk5HYK1C77Zll
-          gqNf8Aa8PPvk+hbZ8QVzlHGu7hAG1dwDIgzpGokX6ZMvy2b7ofqaW7c0LArZEWH7
-          17iQfCS8a9ygbv2bKqVlrZRCBZSIj5pTHE9bJrk5yYcQ63abApjBvONHLrlDAgMB
-          AAGjUzBRMB0GA1UdDgQWBBSynnlgXs6Tzib+vPOtUL85dDV6vTAfBgNVHSMEGDAW
-          gBSynnlgXs6Tzib+vPOtUL85dDV6vTAPBgNVHRMBAf8EBTADAQH/MA0GCSqGSIb3
-          DQEBCwUAA4IBgQAOGPyXNMgb981ahsLkkzhRwJuzwd2IK5Tb0kK3wemRfIhlMpr/
-          TDJKDNshwdX3xHq2qdtUbzXDft7R7b+rkrPbR4HpCuMo8lYFYQEvsFHzAKyxu33P
-          C866tTpordLwGwdFz8SznUYWmhZg1/VZ+ZrT5xBxQ/RT5/MvsiItD9E8ERtJm9ln
-          347P/O79cOL36JAU2uA/3d7MHQ5hwRo7csYBC/NH3/dMkXpVGYHdFNiVfe6BXiJi
-          AdeXcfSKF11XzBxRsuKaNPQH0D3noA/XMfmaInwofZvMwWrl193SiNKlwyJu0m8F
-          ZKDTyNZUyPntmOXPa0ARDSOLc1/A5lKR63V3jXL+1xy6OuzMOLeQFUQd2dQdKfJn
-          yj/kybV12PV4ANZ3NeaLrvAhjrZRGstnmLIntaKRpinfLVozxwG56L5mdEnMWqjG
-          NbVukDDe6fS9fQacYlwKpvqQgGJkPIhnY/I4suaHTRHDMKhXJuAyg8tVjgW7OXok
-          9XkQPkoF78zdueI=
-          -----END CERTIFICATE-----
-          PEM
-            openssl cms -encrypt -binary -aes-256-gcm -outform DER \
-              -in "$RUNNER_TEMP/ozon-order.json" -out "$RUNNER_TEMP/test-order.cms" \
-              -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
-            echo "sealed=yes" >> "$GITHUB_OUTPUT"
-          fi
-        id: test_order
-      - name: Save only the sealed test result
-        if: steps.test_order.outputs.sealed == 'yes'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: test-order-sealed
-          path: ${{ runner.temp }}/test-order.cms
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
+        run: python3 -m scripts.ozon_delivery_probe
