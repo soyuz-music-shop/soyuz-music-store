@@ -1,0 +1,91 @@
+name: Ozon Pay 1 RUB test
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Только тестовый токен, 1 ₽ без доставки. При повторе выбрать status"
+        required: true
+        default: status
+        type: choice
+        options:
+          - status
+          - create
+
+permissions:
+  contents: read
+concurrency:
+  group: ozon-one-test-order
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'soyuz-music-shop/soyuz-music-store' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    environment: ozon-pay-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read only the test code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ozon_pay_probe.py
+            /pay199/acquiring.py
+            /pay199/__init__.py
+      - name: Verify the single test order
+        env:
+          OZON_PAY_TEST_ACCESS_KEY: ${{ secrets.OZON_PAY_TEST_ACCESS_KEY }}
+          OZON_PAY_TEST_SECRET_KEY: ${{ secrets.OZON_PAY_TEST_SECRET_KEY }}
+          OZON_TEST_CONFIRMED: "YES"
+          OZON_TEST_ID: "ac5900d5-a2fa-48f7-a928-176db3efcfcf"
+          OP: ${{ inputs.operation }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f -- "$RUNNER_TEMP/ozon-order.json"' EXIT
+          python3 -m scripts.ozon_pay_probe "$OP"
+          if [[ -f "$RUNNER_TEMP/ozon-order.json" ]]; then
+            cat > "$RUNNER_TEMP/recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEHzCCAoegAwIBAgIUXAiLT9y4IAnsVmwj488v/DCjCscwDQYJKoZIhvcNAQEL
+          BQAwHzEdMBsGA1UEAwwUU09ZVVogT25lIFRlc3QgT3JkZXIwHhcNMjYxMjI5MTI0
+          ODIzWhcNMjYxMjMxMTI0ODIzWjAfMR0wGwYDVQQDDBRTT1lVWiBPbmUgVGVzdCBP
+          cmRlcjCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAJ4j78FT4Y8cbIDj
+          ldyPbPbL/UXpvvPe6pI884dv/t/FA8pyHaGXZK2c/oA22P+HrxS7O87cjeOG67pg
+          U1ezBlRYBWT6zARAGBmNM7+kn0P3uqRda/9UNbCPRwUMkg1L2r1sFqEjvhqZr46D
+          nkMRJEMlVUwh+WMKvR3TcAw1t804tJ0qZgvHkiOzsBo/BdUILMrPMbw6vZACQvPd
+          iE9n/nLNLNkNS6vyi2S+6CXv1ld6hlJP8rQyfBZNokViS9055ToVqkhMS2ATclpT
+          r/7FSjvI2oci/JNAh3Sg+QD9KtiPclKel2g567zfTQpMYoVaQAnhQNCAcaW7fYRw
+          3CHkQ6kEpCEtyL0Ts2erz5aJUmACzBLX1pnZi9tpG/JMHPBd2fNTzjmx0vuahb1s
+          2nsDcu41gFH9sxTSQoJv7Ad2MttqOz6kGsKHcGpaXSwEcSh/gNuOK5VobMFOmP2S
+          UWnuF0JyI0zvWdHIM7foj+VXftG8IbAi9BW2FMrN9MATkwKSyQIDAQABo1MwUTAd
+          BgNVHQ4EFgQUR3kbQR6ax6yWL8FGbAzQGXxy6lcwHwYDVR0jBBgwFoAUR3kbQR6a
+          x6yWL8FGbAzQGXxy6lcwDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOC
+          AYEAMwOlF8kkd1kw+3y7jtUqHa/sWK1Xv9VWWDwYcrcLwuNuMBrWr0PE/4InqgHh
+          hF/Wfq20TQUJcNA5lDCRYWGAdKc/ZgEQBR0DsX6jYjUg1AesoNDRCcxBhyx+Vu4g
+          nEUyj4LslsKP3R2lFqKNaZftnkW9ipW9k9ULl+LWAqoZPfFiUBxNIsMJ0M2zntXW
+          pVvFwd3jEAzRmJ3X5I1Yx2ABkEe9zGHXjmzJjIZUyAJnavE3MMgwOxqF0KkDFImQ
+          +iRzE5dUvKtApufpSriuW035BHzf9bw7qL3+Cm/FYUoM7/xKIOgsv+5a1Z/XjZVl
+          IDBr7jDVgApsb0s103xjZjaYTtCYIaREYYhdOBLVkCYVGrekGmOiHpk7AvtlICuP
+          JPNLcKCRXhpHkOUKlhbSll5PCWzBKuifyqLiWqU/ObKMbiVDf4S/9LIU6NT8Lvt8
+          wHVt+WTUuRAyyNCnfsj/f+CzPJ1VSB2mLdAWPJbFnBonQG85mSKj+vwbas0IykuZ
+          //5I
+          -----END CERTIFICATE-----
+          PEM
+            openssl cms -encrypt -binary -aes-256-gcm -outform DER \
+              -in "$RUNNER_TEMP/ozon-order.json" -out "$RUNNER_TEMP/test-order.cms" \
+              -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+            echo "sealed=yes" >> "$GITHUB_OUTPUT"
+          fi
+        id: test_order
+      - name: Save only the sealed test result
+        if: steps.test_order.outputs.sealed == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: test-order-sealed
+          path: ${{ runner.temp }}/test-order.cms
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
