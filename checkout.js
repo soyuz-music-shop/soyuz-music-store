@@ -222,13 +222,16 @@
       && ((data.delivery_minor === null && data.total_minor === null)
         || (amount(data.delivery_minor) && amount(data.total_minor) && goods + data.delivery_minor === data.total_minor));
   }
+  function deliveryGuide() {
+    return node('p', 'pay-note', 'В Ozon Pay выберите «Самовывоз» для получения в пункте выдачи Ozon или «Курьером» для доставки по адресу. Перед оплатой проверьте адрес, дату и сумму.');
+  }
   function open(lines, current = () => true) {
     if (sheet.open) return;
     load('quote', { lines }, 'Проверяем корзину…', quote => {
       if (!current() || !validQuote(quote, lines)) throw Error('conflict');
       screen('Проверьте заказ');
       details(quote);
-      content.append(node('p', 'pay-note', 'Укажите получателя на форме Ozon Pay. Выберите доступный пункт выдачи или курьера и проверьте срок доставки и итоговую стоимость перед оплатой.'));
+      content.append(deliveryGuide());
       const submit = () => {
         if (!current()) {
           screen('Проверьте заказ', errorText.conflict);
@@ -290,6 +293,7 @@
     if (status.childElementCount) content.append(status);
     details(data);
     if (payment) {
+      if (!redirect) content.append(deliveryGuide());
       controls.append(payment);
       if (redirect) payment.click();
     } else if (preparing) {

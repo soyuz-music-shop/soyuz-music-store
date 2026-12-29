@@ -32,8 +32,16 @@
   window.SoyuzPagesPreview = ({ screen, sheet, content, controls, node, button, row, details, paymentLabel }) => {
     const back = () => sheet.close();
     const cartButton = () => button('В корзину', back);
-    const warehouse = 'Самовывоз со склада';
-    const warehouseTerms = '100% предоплата. Забрать заказ можно, как только банк подтвердит оплату полной суммы заказа. Выдача по предварительному согласованию. Отправление Ozon не создаётся.';
+    const point = 'Пункт выдачи Ozon';
+    const courier = 'Курьер Ozon';
+    const warehouse = 'Забрать у нас';
+    const warehouseLabel = 'Склад «Союз Мьюзик»';
+    const warehouseTerms = 'Согласуйте время выдачи заранее. Заказ можно забрать, когда банк подтвердит полную оплату.';
+    const guidance = new Map([
+      [point, 'В Ozon Pay выберите «Самовывоз», затем укажите удобный пункт выдачи Ozon на карте.'],
+      [courier, 'В Ozon Pay выберите «Курьером», укажите адрес и выберите дату доставки.'],
+      [warehouse, warehouseTerms]
+    ]);
     return lines => {
       if (sheet.open || !lines.length) return;
       const goods = lines.reduce((sum, line) => sum + line.quantity * line.unit_price_minor, 0);
@@ -63,13 +71,12 @@
         const note = node('p', 'pay-note demo-method-note');
         note.setAttribute('role', 'status');
         const next = button('Продолжить', payment, true);
-        const options = ['Пункт выдачи', 'Курьер', warehouse];
+        const options = [point, courier, warehouse];
         function select(label) {
           method = label;
           options.forEach((value, i) => group.children[i].setAttribute('aria-pressed', String(value === method)));
           next.disabled = !method;
-          note.textContent = method === warehouse ? warehouseTerms : method
-            ? 'Адрес и сроки уточняются на форме Ozon Pay. В тесте она не открывается.' : '';
+          note.textContent = guidance.get(method) || 'В Ozon Pay «Самовывоз» означает получение в пункте выдачи Ozon.';
           showItems();
         }
         for (const label of options) {
@@ -77,8 +84,8 @@
           if (label === warehouse) {
             option.classList.add('demo-warehouse');
             option.setAttribute('aria-label', label);
-            option.setAttribute('aria-description', 'Доставка 0 ₽. 100% предоплата.');
-            option.append(node('span', 'demo-cost', '0 ₽'), node('span', 'demo-prepayment', '100% предоплата'));
+            option.setAttribute('aria-description', warehouseLabel + '. Бесплатно. 100% предоплата.');
+            option.append(node('span', 'demo-cost', '0 ₽'), node('span', 'demo-prepayment', warehouseLabel + ' · 100% предоплата'));
           }
           group.append(option);
         }
@@ -87,8 +94,8 @@
         controls.append(next, cartButton());
       }
       function summary() {
-        content.append(row('Получение', method));
-        if (method === warehouse) content.append(node('p', 'pay-note demo-method-note', warehouseTerms));
+        content.append(row('Получение', method === warehouse ? warehouseLabel : method));
+        if (method === warehouse) content.append(node('p', 'pay-note demo-method-note', '100% предоплата. ' + warehouseTerms));
         showItems();
       }
       function payment() {
@@ -96,7 +103,7 @@
         summary();
         controls.append(button('Успешная оплата', () => result('paid'), true),
           button('Отказ', () => result('failed')), button('Ожидание', () => result('pending')),
-          button('Изменить доставку', delivery), cartButton());
+          button('Изменить способ получения', delivery), cartButton());
       }
       function result(status) {
         const title = 'Пример экрана «' + paymentLabel(status) + '»';
