@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const base = 'https://soyuz-music-shop.github.io/soyuz-music-store/test-1.html';
-  const approved = null;
+  const approved = {"test":true,"amountMinor":100,"currency":"643","quantity":1,"name":"Тест","delivery":false,"host":"checkout.ozon.ru","sha256":"db87b44fde26b1489bf98ae8e9de577e451b3c188118bf3645f0343bb59a18ff","until":1798551374000};
   const returned = new URLSearchParams(location.search).has('return');
   const fragment = location.hash.slice(1);
   if (location.search || location.hash) history.replaceState(null, '', location.pathname);

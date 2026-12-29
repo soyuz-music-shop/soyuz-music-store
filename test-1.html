@@ -27,7 +27,7 @@
     .primary-button:disabled { background: var(--disabled-bg); color: var(--body-text); box-shadow: none; transform: none; cursor: default; }
     .back { display: block; text-align: center; margin-top: 24px; color: var(--body-text); text-underline-offset: 4px; font-size: 14px; }
   </style>
-  <script defer src="test-1.js?v=2"></script>
+  <script defer src="test-1.js?v=3"></script>
 </head>
 <body>
   <main>
@@ -40,8 +40,8 @@
       <div class="pay-row pay-total"><span>Итого</span><strong>1 ₽</strong></div>
     </section>
     <div class="pay-actions">
-      <p class="pay-note" role="status">Для оплаты нужна тестовая ссылка Ozon Банка. Платёж не создан. Товары из каталога не резервируются.</p>
-      <button class="primary-button" disabled type="button" id="pending">Ожидаем подключения Ozon Pay</button>
+      <p class="pay-note" role="status">Для оплаты откройте личную тестовую ссылку. Товары из каталога не резервируются.</p>
+      <button class="primary-button" disabled type="button" id="pending">Нужна личная ссылка</button>
       <a class="primary-button" hidden id="bank" rel="noopener noreferrer" referrerpolicy="no-referrer">Открыть форму Ozon Pay</a>
     </div>
     <a class="back" href="./?test=ozon">Вернуться на тестовую витрину</a>

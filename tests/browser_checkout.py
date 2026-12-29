@@ -382,7 +382,7 @@ class CheckoutUI(unittest.TestCase):
             expect(self.page.locator('#bank')).to_be_hidden()
             expect(self.page.locator('a#bank[href], form, iframe, input')).to_have_count(0)
             expect(self.page.locator('#pending')).to_be_disabled()
-            expect(self.page.locator('[role=status]')).to_contain_text('Платёж не создан')
+            expect(self.page.locator('[role=status]')).to_contain_text('откройте личную тестовую ссылку')
             self.check_width('body')
         self.assertEqual(self.page.evaluate("localStorage.getItem('soyuz-cart')"), '["CD-002"]')
         self.assertFalse(self.api_attempts or self.seen or self.hosted or self.shadow_requests)
@@ -410,7 +410,7 @@ class CheckoutUI(unittest.TestCase):
         template = (ROOT / 'test-1.js').read_text()
         active = {}
         def script(route):
-            source = template.replace('const approved = null;', 'const approved = '+json.dumps(active)+';')
+            source = re.sub(r'const approved = [^;]*;', lambda m: 'const approved = '+json.dumps(active)+';', template, count=1)
             route.fulfill(content_type='application/javascript', body=source)
         self.page.route('**/test-1.js*', script)
         for override in ({}, {'test': False}, {'amountMinor': 1000}, {'delivery': True}, {'quantity': 2},
