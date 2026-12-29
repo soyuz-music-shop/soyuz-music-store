@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Тест за 1 ₽ · Союз Мьюзик</title>
+  <link rel="icon" type="image/png" href="logo.png?v=31">
+  <link rel="stylesheet" href="styles.css?v=52">
+  <link rel="stylesheet" href="checkout.css?v=2">
+  <style>
+    body { display: grid; min-height: 100vh; min-height: 100svh; place-items: center; padding: 18px; }
+    main { width: min(100%, 480px); min-width: 0; overflow-wrap: anywhere; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; font-size: .98rem; letter-spacing: .04em; }
+    header img { border-radius: 50%; display: block; }
+    h1 { font-size: clamp(32px, 6vw, 42px); letter-spacing: -.045em; margin: 0 0 24px; }
+    h2 { font-size: 22px; margin: 0; }
+    .pay-summary { padding: clamp(16px, 5vw, 24px); box-shadow: var(--shadow); gap: 18px; }
+    .pay-row { align-items: center; }
+    .pay-row strong { white-space: nowrap; }
+    .pay-total { padding-top: 20px; font-size: 20px; }
+    .pay-note { font-size: 15px; line-height: 1.55; margin: 10px 0; }
+    .eyebrow { margin-bottom: 10px; }
+    .primary-button { width: 100%; min-width: 0; box-sizing: border-box; }
+    .primary-button:disabled { background: var(--disabled-bg); color: var(--body-text); box-shadow: none; transform: none; cursor: default; }
+    .back { display: block; text-align: center; margin-top: 24px; color: var(--body-text); text-underline-offset: 4px; font-size: 14px; }
+  </style>
+  <script defer src="test-1.js?v=1"></script>
+</head>
+<body>
+  <main>
+    <header><img src="logo.png?v=31" width="46" height="46" alt=""> <b>СОЮЗ МЬЮЗИК</b></header>
+    <p class="eyebrow">Проверка Ozon Pay</p>
+    <h1>Тестовая корзина</h1>
+    <section class="pay-summary" aria-label="Состав заказа">
+      <div class="pay-row"><h2>Тест</h2><strong>1 шт. × 1 ₽</strong></div>
+      <div class="pay-row"><span>Доставка</span><strong>Без отправления</strong></div>
+      <div class="pay-row pay-total"><span>Итого</span><strong>1 ₽</strong></div>
+    </section>
+    <div class="pay-actions">
+      <p class="pay-note" role="status">Для оплаты нужна тестовая ссылка Ozon Банка. Платёж не создан. Товары из каталога не резервируются.</p>
+      <button class="primary-button" disabled type="button" id="pending">Ожидаем подключения Ozon Pay</button>
+      <a class="primary-button" hidden id="bank" rel="noopener noreferrer" referrerpolicy="no-referrer">Открыть форму Ozon Pay</a>
+    </div>
+    <a class="back" href="./?test=ozon">Вернуться на тестовую витрину</a>
+  </main>
+</body>
+</html>

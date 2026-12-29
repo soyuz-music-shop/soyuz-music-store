@@ -2,6 +2,8 @@
 
 Set TEST_STOREFRONT to the built server/app/storefront for the 199 integration tests.
 """
+import hashlib
+import json
 import os
 import re
 from datetime import datetime, timezone, timedelta
@@ -354,7 +356,7 @@ class CheckoutUI(unittest.TestCase):
         self.assert_demo_isolated()
         self.assertEqual(self.page.evaluate(storage), previous)
         self.page.locator('#cart-dialog .close-button').click()
-        self.page.locator('#checkout-demo a').click()
+        self.page.get_by_role('link', name='Выйти из теста').click()
         expect(self.page).to_have_url(PAGES + PROJECT)
         expect(self.page.locator('#checkout-demo')).to_be_hidden()
         expect(self.page.locator('#favorite-count')).to_have_text('1')
@@ -362,6 +364,55 @@ class CheckoutUI(unittest.TestCase):
         expect(self.page.locator('#cart-items [data-offer="CD-002"]')).to_have_count(1)
         expect(self.page.locator('#cart-count')).to_have_text('1')
         expect(self.page.locator('.checkout-button')).to_be_disabled()
+
+    def test_one_ruble_order_is_separate_and_fails_closed(self):
+        target = PAGES + PROJECT + 'test-1.html'
+        self.page.set_viewport_size(dict(width=320, height=660))
+        self.page.goto(DEMO)
+        expect(self.page.locator('#demo-start')).to_be_enabled()
+        self.page.evaluate("localStorage.setItem('soyuz-cart', JSON.stringify(['CD-002']))")
+        self.page.get_by_role('link', name='Тест за 1 ₽').click()
+        expect(self.page).to_have_url(target)
+        for url in (target, target+'?success=true&price=10000#https://pay.ozon.ru/unverified',
+                    target+'#https://other.invalid'):
+            self.page.goto(url)
+            self.page.reload()
+            expect(self.page.locator('h2')).to_have_text('Тест')
+            expect(self.page.locator('.pay-total strong')).to_have_text('1 ₽')
+            expect(self.page.locator('#bank')).to_be_hidden()
+            expect(self.page.locator('a#bank[href], form, iframe, input')).to_have_count(0)
+            expect(self.page.locator('#pending')).to_be_disabled()
+            expect(self.page.locator('[role=status]')).to_contain_text('Платёж не создан')
+            self.check_width('body')
+        self.assertEqual(self.page.evaluate("localStorage.getItem('soyuz-cart')"), '["CD-002"]')
+        self.assertFalse(self.api_attempts or self.seen or self.hosted or self.shadow_requests)
+
+    def test_one_ruble_private_link_only_for_verified_test_fixture(self):
+        # Offline fixture only. No provider traffic or real approval in the deployed file.
+        link = 'https://test-fixture.ozon.ru/fixture'
+        config = dict(sha256=hashlib.sha256(link.encode()).hexdigest(),
+                      host='test-fixture.ozon.ru', amountMinor=100, currency='643', delivery=False,
+                      quantity=1, name='Тест', test=True,
+                      until=int((datetime.now(timezone.utc).timestamp()+120)*1000))
+        template = (ROOT / 'test-1.js').read_text()
+        active = {}
+        def script(route):
+            source = template.replace('const approved = null;', 'const approved = '+json.dumps(active)+';')
+            route.fulfill(content_type='application/javascript', body=source)
+        self.page.route('**/test-1.js*', script)
+        for override in ({}, {'test': False}, {'amountMinor': 1000}, {'delivery': True}, {'quantity': 2},
+                         {'until': 1}, {'sha256': 'wrong'}, {'host': 'other.invalid'}):
+            active = dict(config, **override)
+            self.page.goto('about:blank')
+            self.page.goto(PAGES + PROJECT + 'test-1.html#' + link)
+            expect(self.page).to_have_url(PAGES + PROJECT + 'test-1.html')
+            if override:
+                expect(self.page.locator('#bank')).to_be_hidden()
+                expect(self.page.locator('a#bank[href]')).to_have_count(0)
+            else:
+                expect(self.page.locator('#bank')).to_be_visible()
+                expect(self.page.locator('#bank')).to_have_attribute('href', link)
+        self.assertFalse(self.api_attempts or self.seen or self.hosted or self.shadow_requests)
 
     def test_demo_courier_pending(self):
         self.products = [PRODUCTS[2], dict(PRODUCTS[0], ean=LINE['ean'])]
