@@ -322,12 +322,19 @@ def exact_ean(value):
     return value if type(value) is str and re.fullmatch(r"[0-9]{1,80}", value) else None
 
 
-def product_ean(product):
+def barcode_fields(product):
     keys = {"штрихкод", "штрихкод (серийный номер / ean)", "ean", "barcode"}
     candidates = [product.get("ean"), product.get("barcode")]
+    values = product.get("barcodes")
+    if values is not None:
+        candidates.extend(values if isinstance(values, list) else [False])
     candidates.extend(value for key, value in (product.get("specs") or {}).items()
                       if key.strip().casefold() in keys)
-    found = {exact_ean(v) for v in candidates if v not in (None, "")}
+    return [v for v in candidates if v not in (None, "")]
+
+
+def product_ean(product):
+    found = {exact_ean(v) for v in barcode_fields(product)}
     return next(iter(found)) if len(found) == 1 else None
 
 
@@ -462,8 +469,9 @@ def load_projection(products, path):
     return None
 
 
-def save_products(products, path):
-    products.sort(key=lambda product: product.get("publishedAt") or "", reverse=True)
+def save_products(products, path, *, sort=True):
+    if sort:
+        products.sort(key=lambda product: product.get("publishedAt") or "", reverse=True)
     data = json.dumps(products, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
         f.write(data)
@@ -677,6 +685,8 @@ def product_info(product_ids):
         for item in result.get("items") or []:
             offer_id = text(item.get("offer_id"))
             if offer_id:
+                if offer_id in info:
+                    raise ValueError("Ambiguous Seller response; previous catalog retained")
                 info[offer_id] = item
     return info
 
@@ -697,6 +707,8 @@ def product_attributes(product_ids):
             for item in items:
                 offer_id = text(item.get("offer_id"))
                 if offer_id:
+                    if offer_id in attributes:
+                        raise ValueError("Ambiguous Seller attributes; previous catalog retained")
                     attributes[offer_id] = item
             next_id = text(result.get("last_id"))
             if not items or not next_id or next_id == last_id:
@@ -802,21 +814,109 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
     }
 
 
+def seller_barcodes(info, attributes):
+    """Only explicit Seller barcode fields. Never derive a code from an offer, SKU or name."""
+    codes, counts = {}, Counter()
+    for offer, item in info.items():
+        attrs = attributes.get(offer, {})
+        values = barcode_fields(item) + barcode_fields(attrs) + barcode_fields({"specs": attribute_map(attrs)})
+        distinct = {exact_ean(v) for v in values}
+        counts.update(distinct - {None})
+        if (len(distinct) == 1 and None not in distinct
+                and (barcode_fields(item) or barcode_fields(attrs))
+                and not any(item.get(k) and attrs.get(k) and str(item[k]) != str(attrs[k])
+                            for k in ("id", "sku", "offer_id"))):
+            codes[offer] = next(iter(distinct))
+    return {offer: code for offer, code in codes.items() if counts[code] == 1}
+
+
+def restore_source_fields(products, info, attributes, codes):
+    """Restore a missing field of the original Seller export, never merge two listings.
+
+    The source record's key is used only to reread its own properties. Require
+    the original creation date and image as additional safeguards against reused
+    offers. A supplied value, even an invalid one, is never overwritten.
+    """
+    existing = {exact_ean(v) for p in products for v in barcode_fields(p)}
+    used = Counter(p["id"] for p in products)
+    stats = Counter()
+    for product in products:
+        if product.get("source") != "ozon-api" or barcode_fields(product):
+            continue
+        key = product["id"]
+        record, attrs = info.get(key), attributes.get(key)
+        code = codes.get(key)
+        if not record or not attrs:
+            stats["missing_source"] += 1
+            continue
+        if not code or code in existing or used[key] != 1:
+            stats["unconfirmed_or_duplicate"] += 1
+            continue
+        images = image_urls(record, attrs)
+        if (record.get("offer_id") != key or attrs.get("offer_id") != key
+                or not product.get("_ozonUpdatedAt") or not product.get("publishedAt")
+                or not record.get("id") or str(record["id"]) != str(attrs.get("id"))
+                or not same_edition(product, dict(offer_id=key, sku=record.get("sku"), product_id=record["id"]))
+                or publication_badge(record.get("created_at"))[0] != product["publishedAt"]
+                or not images or product.get("image") != images[0]):
+            stats["source_changed"] += 1
+            continue
+        product["ean"] = code
+        product["specs"] = {**(product.get("specs") or {}), "Штрихкод": code}
+        existing.add(code)
+        stats["restored"] += 1
+    return stats
+
+
+def restore_only():
+    """Read Seller catalogue data only. No prices, stock, orders, messages or other services."""
+    if not CLIENT_ID or not API_KEY:
+        raise RuntimeError("Seller credentials unavailable")
+    products = json.loads(CATALOG.read_text(encoding="utf-8"))
+    if any("shadowCatalogVersion" in p or p.get("source") == "shadow" for p in products):
+        raise ValueError("Expected the static Pages catalog")
+    ids = all_product_ids()
+    info, attributes = product_info(ids), product_attributes(ids)
+    if not ids or not info or not attributes:
+        raise ValueError("Empty Seller response")
+    codes = seller_barcodes(info, attributes)
+    stats = restore_source_fields(products, info, attributes, codes)
+    before = json.loads(CATALOG.read_text(encoding="utf-8"))
+    for old, new in zip(before, products, strict=True):
+        if old == new:
+            continue
+        code = product_ean(new)
+        if (not code or code != codes.get(old["id"]) or barcode_fields(old)
+                or new != dict(old, ean=code, specs={**(old.get("specs") or {}), "Штрихкод": code})):
+            raise ValueError("Unexpected change outside missing barcode fields")
+    print("Seller barcode check:", dict(stats), "unresolved", sum(not product_ean(p) for p in products))
+    if stats["restored"]:
+        save_products(products, CATALOG, sort=False)
+
+
+def barcode_refresh_requested():
+    # Scope the one-off request to this push, never a later scheduled or price refresh.
+    if os.getenv("GITHUB_EVENT_NAME") != "push":
+        return False
+    marker = ROOT / ".github" / "refresh-catalog"
+    if not marker.exists() or not marker.read_text(encoding="utf-8").startswith("barcodes-only "):
+        return False
+    expected = marker.read_text(encoding="utf-8").strip().split()[1]
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    return event["before"] == expected
+
+
 def before_cutover(products):
     """Existing Seller refresh only. Preserve current prices until Shadow is ready."""
-    known = by_barcode(products)
-    used = {p["id"] for p in products}
     ids = all_product_ids()
     info, attributes, stocks = product_info(ids), product_attributes(ids), stock_map()
-
-    def barcode(item):
-        values = item.get("barcodes")
-        return exact_ean(values[0]) if isinstance(values, list) and len(values) == 1 else None
-
-    counts = Counter(barcode(item) for item in info.values())
+    codes = seller_barcodes(info, attributes)
+    restore_source_fields(products, info, attributes, codes)
+    known = by_barcode(products)
+    used = {p["id"] for p in products}
     for offer, item in info.items():
-        code = barcode(item)
-        if not code or counts[code] != 1:
+        code = codes.get(offer)
+        if not code:
             continue
         old = known.get(code)
         if code in known:
@@ -831,9 +931,6 @@ def before_cutover(products):
         if old and (type(old.get("price")) not in (int, float) or not old["price"] > 0):
             continue
         attrs = attributes.get(offer, {})
-        if ((attrs.get("barcodes") and barcode(attrs) != code)
-                or product_ean({"ean": code, "specs": attribute_map(attrs)}) != code):
-            continue
         previous = old or {}
         changed = text(previous.get("_ozonUpdatedAt")) != text(item.get("updated_at"))
         detail = product_description(offer) if not old or (previous.get("_ozonUpdatedAt") and changed) else ""
@@ -849,6 +946,9 @@ def before_cutover(products):
 
 
 def main():
+    if barcode_refresh_requested():
+        restore_only()
+        return
     products = json.loads(CATALOG.read_text(encoding="utf-8"))
     projected = load_projection(products, CATALOG)
     if projected is None:
