@@ -436,13 +436,19 @@ class CheckoutUI(unittest.TestCase):
         method = 'Самовывоз со склада'
         option = self.dialog.get_by_role('button', name=method, exact=True)
         expect(option).to_contain_text('0 ₽')
+        expect(option).to_contain_text('100% предоплата')
+        expect(option).to_have_accessible_description('Доставка 0 ₽. 100% предоплата.')
+        self.check_width('.demo-warehouse')
         expect(option).to_have_attribute('aria-pressed', 'false')
         expect(self.dialog.get_by_role('button', name='Продолжить')).to_be_disabled()
         self.demo_step(method)
         expect(option).to_have_attribute('aria-pressed', 'true')
         for action in ('Продолжить', 'Успешная оплата', 'Показать возврат', 'В корзину'):
             expect(self.dialog).to_contain_text(method)
+            expect(self.dialog).to_contain_text('100% предоплата')
             expect(self.dialog).to_contain_text('Выдача по предварительному согласованию')
+            expect(self.dialog).to_contain_text('банк подтвердит оплату полной суммы заказа')
+            expect(self.dialog).to_contain_text('Оплатить на месте нельзя')
             expect(self.dialog).to_contain_text('Отправление Ozon не создаётся')
             expect(self.dialog).not_to_contain_text('Ozon Pay')
             expect(self.dialog).to_contain_text(LINE['ean'])
@@ -455,8 +461,29 @@ class CheckoutUI(unittest.TestCase):
         expect(self.page.locator('#cart-count')).to_have_text('2')
         self.assert_demo_isolated()
 
+    def test_demo_warehouse_never_authorizes_release(self):
+        self.demo_cart()
+        self.page.set_viewport_size(dict(width=320, height=660))
+        self.page.locator('.checkout-button').click()
+        self.demo_step('Самовывоз со склада')
+        self.demo_step('Продолжить')
+        for action, title in (('Отказ', 'Оплата не прошла'), ('Ожидание', 'Ожидаем подтверждение'),
+                              ('Показать подтверждение', 'Пример полной оплаты'),
+                              ('Показать возврат', 'Деньги возвращены')):
+            self.demo_step(action)
+            expect(self.title).to_contain_text(title)
+            expect(self.dialog).to_contain_text('В тесте выдача закрыта')
+            expect(self.dialog).to_contain_text('Реального платежа и резерва товара нет')
+            expect(self.dialog).to_contain_text('100% предоплата')
+            expect(self.dialog.get_by_role('button', name=re.compile('выдать|при получении', re.I))).to_have_count(0)
+            if action == 'Отказ':
+                self.demo_step('Повторить попытку')
+        self.demo_step('В корзину')
+        self.assert_demo_isolated()
+
     def test_demo_warehouse_change_delivery(self):
         self.demo_cart()
+        self.page.set_viewport_size(dict(width=320, height=660))
         self.page.locator('.checkout-button').click()
         self.demo_step('Самовывоз со склада')
         self.demo_step('Продолжить')
@@ -474,7 +501,12 @@ class CheckoutUI(unittest.TestCase):
             self.demo_step('Продолжить')
             expect(self.dialog).to_contain_text(method)
             expect(self.dialog).not_to_contain_text('Самовывоз со склада')
+            expect(self.dialog).not_to_contain_text('100% предоплата')
+            expect(self.dialog).not_to_contain_text('Оплатить на месте нельзя')
             self.demo_step('Изменить доставку')
+        self.demo_step('Самовывоз со склада')
+        expect(self.dialog).to_contain_text('банк подтвердит оплату полной суммы заказа')
+        expect(self.dialog.locator('.pay-summary')).not_to_contain_text('За счёт магазина')
         self.demo_step('В корзину')
         self.assert_demo_isolated()
 

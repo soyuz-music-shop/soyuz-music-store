@@ -122,12 +122,14 @@
 .demo-options .pay-secondary { font-size: 14px; padding: 12px 5px; }
 .demo-options .demo-warehouse {
   grid-column: 1 / -1;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto;
   justify-content: center;
   align-items: baseline;
-  gap: 12px;
+  gap: 4px 12px;
   padding-inline: 12px;
 }
+.demo-prepayment { grid-column: 1 / -1; font-size: 13px; font-weight: 600; }
 .demo-cost { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .demo-method-note { margin: 0; }
 .demo-options [aria-pressed="true"] { background: var(--ink); color: var(--paper); }

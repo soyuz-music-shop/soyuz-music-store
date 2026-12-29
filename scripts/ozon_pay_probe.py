@@ -155,12 +155,44 @@ def approval(link, expires, deadline):
     }
 
 
+def report_schema(stage, obj):
+    """Only protocol enums and boolean checks. Never print IDs, URLs or response bodies."""
+    if os.getenv("GITHUB_WORKFLOW") != "Ozon Pay 1 RUB test":
+        return
+    flags = {}
+    for key in ("mode", "paymentAlgorithm", "fiscalizationType", "status"):
+        value = obj.get(key)
+        if isinstance(value, str) and re.fullmatch(r"(?:MODE|PAY_ALGO|FISCAL_TYPE|STATUS)_[A-Z_]{1,39}", value):
+            flags[key] = value
+        else:
+            flags[key] = "other" if key in obj else "absent"
+    for key in ("isTestMode", "enableFiscalization"):
+        flags[key] = obj.get(key) if type(obj.get(key)) is bool else "absent"
+    for key in ("items", "expiresAt", "payLink", "originalAmount", "remainingAmount",
+                "deliveryDetails", "notificationUrl", "extId", "id", "orderId"):
+        flags[key] = bool(obj.get(key))
+    for key, wanted in RETURNS.items():
+        flags[key] = "matches" if obj.get(key) == wanted else "other" if obj.get(key) else "absent"
+    settings = obj.get("deliverySettings")
+    flags["delivery"] = ("absent" if settings is None else "off"
+                         if isinstance(settings, dict) and settings.get("isEnabled") is False else "check")
+    if isinstance(obj.get("items"), list) and len(obj["items"]) == 1 and isinstance(obj["items"][0], dict):
+        x = obj["items"][0]
+        flags["matches"] = [k for k in PRODUCT if x.get(k) == PRODUCT[k]]
+    print("test_schema", stage, json.dumps(flags, separators=(",", ":")))
+
+
 def verify(api, external, created, deadline, progress):
     progress.stage = "status"
     status = api.call("getOrderStatus", extId=external)
+    report_schema("status", status)
     order_id = identity(status, external)
     if created is not None:
         bank.check(identity(created, external) == order_id)
+    progress.stage = "details"
+    details = api.call("getOrderDetails", id=order_id)["item"]
+    report_schema("details", details)
+    progress.stage = "status"
     validate_fields(status)
     state = bank.STATES[status["status"]]
     bank.check(bank.amount(status["originalAmount"]) == 100)
@@ -172,7 +204,6 @@ def verify(api, external, created, deadline, progress):
         and (state != "partial_refund" or 0 < remaining < 100)
     )
     progress.stage = "details"
-    details = api.call("getOrderDetails", id=order_id)["item"]
     bank.check(identity(details, external) == order_id and status["status"] == details["status"])
     bank.check(all(key in details for key in (*SETTINGS, "items", "deliverySettings")))
     validate_fields(details)

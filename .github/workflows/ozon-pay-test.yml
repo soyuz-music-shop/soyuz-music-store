@@ -3,13 +3,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "Только тестовый токен, 1 ₽ без доставки. При повторе выбрать status"
+        description: "Проверить созданный тестовый заказ за 1 ₽"
         required: true
         default: status
         type: choice
         options:
           - status
-          - create
 
 permissions:
   contents: read
@@ -39,7 +38,7 @@ jobs:
           OZON_PAY_TEST_SECRET_KEY: ${{ secrets.OZON_PAY_TEST_SECRET_KEY }}
           OZON_TEST_CONFIRMED: "YES"
           OZON_TEST_ID: "ac5900d5-a2fa-48f7-a928-176db3efcfcf"
-          OP: ${{ inputs.operation }}
+          OP: status
         shell: bash
         run: |
           set -euo pipefail

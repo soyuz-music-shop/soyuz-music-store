@@ -33,7 +33,7 @@
     const back = () => sheet.close();
     const cartButton = () => button('В корзину', back);
     const warehouse = 'Самовывоз со склада';
-    const warehouseTerms = 'Выдача по предварительному согласованию. Отправление Ozon не создаётся.';
+    const warehouseTerms = 'Только 100% предоплата. Выдача по предварительному согласованию и только после того, как банк подтвердит оплату полной суммы заказа. Оплатить на месте нельзя. Отправление Ozon не создаётся.';
     return lines => {
       if (sheet.open || !lines.length) return;
       const goods = lines.reduce((sum, line) => sum + line.quantity * line.unit_price_minor, 0);
@@ -77,8 +77,8 @@
           if (label === warehouse) {
             option.classList.add('demo-warehouse');
             option.setAttribute('aria-label', label);
-            option.setAttribute('aria-description', 'Доставка 0 ₽');
-            option.append(node('span', 'demo-cost', '0 ₽'));
+            option.setAttribute('aria-description', 'Доставка 0 ₽. 100% предоплата.');
+            option.append(node('span', 'demo-cost', '0 ₽'), node('span', 'demo-prepayment', '100% предоплата'));
           }
           group.append(option);
         }
@@ -99,7 +99,11 @@
           button('Изменить доставку', delivery), cartButton());
       }
       function result(status) {
-        step('Пример экрана «' + paymentLabel(status) + '»', 'Это демонстрация. Деньги не списывались и не возвращались. Товар не зарезервирован, отправления нет.');
+        const title = method === warehouse && status === 'paid'
+          ? 'Пример полной оплаты' : 'Пример экрана «' + paymentLabel(status) + '»';
+        step(title, method === warehouse
+          ? 'В тесте выдача закрыта. Реального платежа и резерва товара нет.'
+          : 'Это демонстрация. Деньги не списывались и не возвращались. Товар не зарезервирован, отправления нет.');
         summary();
         if (status === 'failed') controls.append(button('Повторить попытку', payment, true));
         if (status === 'paid') controls.append(button('Показать возврат', () => result('refunded'), true));
