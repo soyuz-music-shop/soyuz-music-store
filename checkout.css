@@ -120,6 +120,16 @@
 #demo-start:disabled, .pay-sheet .primary-button:disabled { opacity: .65; cursor: default; transform: none; }
 .demo-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .demo-options .pay-secondary { font-size: 14px; padding: 12px 5px; }
+.demo-options .demo-warehouse {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 12px;
+  padding-inline: 12px;
+}
+.demo-cost { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.demo-method-note { margin: 0; }
 .demo-options [aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 [data-checkout-demo] [data-waitlist] { display: none; }
 @media (max-width: 560px) {

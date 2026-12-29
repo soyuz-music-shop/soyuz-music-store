@@ -4,12 +4,21 @@
   'use strict';
   const base = 'https://soyuz-music-shop.github.io/soyuz-music-store/test-1.html';
   const approved = null;
+  const returned = new URLSearchParams(location.search).has('return');
   const fragment = location.hash.slice(1);
   if (location.search || location.hash) history.replaceState(null, '', location.pathname);
-  if (location.href !== base || !approved || !fragment || fragment.length > 4096) return;
+  if (location.href !== base) return;
   const notice = document.querySelector('[role="status"]');
   const bank = document.getElementById('bank');
   const pending = document.getElementById('pending');
+  // A browser redirect cannot certify a payment or justify another attempt.
+  if (returned) {
+    document.querySelector('h1').textContent = 'Проверка платежа';
+    notice.textContent = 'Статус платежа пока не подтверждён сайтом. Проверьте заказ в Ozon Банке перед повторной попыткой.';
+    pending.hidden = true;
+    return;
+  }
+  if (!approved || !fragment || fragment.length > 4096) return;
   function lock() {
     bank.removeAttribute('href');
     bank.hidden = true;

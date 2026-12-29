@@ -387,6 +387,19 @@ class CheckoutUI(unittest.TestCase):
         self.assertEqual(self.page.evaluate("localStorage.getItem('soyuz-cart')"), '["CD-002"]')
         self.assertFalse(self.api_attempts or self.seen or self.hosted or self.shadow_requests)
 
+    def test_one_ruble_return_does_not_confirm_or_repeat_charge(self):
+        target = PAGES + PROJECT + 'test-1.html'
+        for result in ('success', 'fail', 'success&return=fail', 'paid'):
+            self.page.goto(target + '?return=' + result + '#https://unverified.invalid')
+            expect(self.page).to_have_url(target)
+            expect(self.page.locator('h1')).to_have_text('Проверка платежа')
+            expect(self.page.locator('[role=status]')).to_contain_text('не подтверждён')
+            expect(self.page.locator('#bank')).to_be_hidden()
+            expect(self.page.locator('#pending')).to_be_hidden()
+            expect(self.page.locator('a#bank[href], form, iframe, input')).to_have_count(0)
+            expect(self.page.locator('.pay-total strong')).to_have_text('1 ₽')
+        self.assertFalse(self.api_attempts or self.seen or self.hosted or self.shadow_requests)
+
     def test_one_ruble_private_link_only_for_verified_test_fixture(self):
         # Offline fixture only. No provider traffic or real approval in the deployed file.
         link = 'https://test-fixture.ozon.ru/fixture'
@@ -413,6 +426,57 @@ class CheckoutUI(unittest.TestCase):
                 expect(self.page.locator('#bank')).to_be_visible()
                 expect(self.page.locator('#bank')).to_have_attribute('href', link)
         self.assertFalse(self.api_attempts or self.seen or self.hosted or self.shadow_requests)
+
+    def test_demo_warehouse_pickup_zero_fee(self):
+        self.products = [dict(PRODUCTS[0], ean=LINE['ean'])]
+        self.demo_cart()
+        self.page.set_viewport_size(dict(width=320, height=660))
+        self.page.locator('[data-step="1"]').click()
+        self.page.locator('.checkout-button').click()
+        method = 'Самовывоз со склада'
+        option = self.dialog.get_by_role('button', name=method, exact=True)
+        expect(option).to_contain_text('0 ₽')
+        expect(option).to_have_attribute('aria-pressed', 'false')
+        expect(self.dialog.get_by_role('button', name='Продолжить')).to_be_disabled()
+        self.demo_step(method)
+        expect(option).to_have_attribute('aria-pressed', 'true')
+        for action in ('Продолжить', 'Успешная оплата', 'Показать возврат', 'В корзину'):
+            expect(self.dialog).to_contain_text(method)
+            expect(self.dialog).to_contain_text('Выдача по предварительному согласованию')
+            expect(self.dialog).to_contain_text('Отправление Ozon не создаётся')
+            expect(self.dialog).not_to_contain_text('Ozon Pay')
+            expect(self.dialog).to_contain_text(LINE['ean'])
+            summary = self.dialog.locator('.pay-summary')
+            expect(summary.locator('.pay-row').filter(has_text='Доставка').locator('strong')).to_have_text('0,00 ₽')
+            expect(summary.locator('.pay-row').filter(has_text='Товары').locator('strong')).to_have_text('2 599,00 ₽')
+            expect(summary.locator('.pay-total strong')).to_have_text('2 599,00 ₽')
+            self.demo_step(action)
+        expect(self.dialog).to_be_hidden()
+        expect(self.page.locator('#cart-count')).to_have_text('2')
+        self.assert_demo_isolated()
+
+    def test_demo_warehouse_change_delivery(self):
+        self.demo_cart()
+        self.page.locator('.checkout-button').click()
+        self.demo_step('Самовывоз со склада')
+        self.demo_step('Продолжить')
+        self.demo_step('Изменить доставку')
+        warehouse = self.dialog.get_by_role('button', name='Самовывоз со склада', exact=True)
+        expect(warehouse).to_have_attribute('aria-pressed', 'true')
+        for method in ('Курьер', 'Пункт выдачи'):
+            self.demo_step(method)
+            expect(warehouse).to_have_attribute('aria-pressed', 'false')
+            expect(self.dialog.locator('[aria-pressed=true]')).to_have_count(1)
+            expect(self.dialog).not_to_contain_text('по предварительному согласованию')
+            expect(self.dialog.locator('.pay-summary')).to_contain_text('За счёт магазина')
+            expect(self.dialog.locator('.pay-items .pay-row')).to_have_count(1)
+            expect(self.dialog.locator('.cart-warning')).to_have_count(1)
+            self.demo_step('Продолжить')
+            expect(self.dialog).to_contain_text(method)
+            expect(self.dialog).not_to_contain_text('Самовывоз со склада')
+            self.demo_step('Изменить доставку')
+        self.demo_step('В корзину')
+        self.assert_demo_isolated()
 
     def test_demo_courier_pending(self):
         self.products = [PRODUCTS[2], dict(PRODUCTS[0], ean=LINE['ean'])]

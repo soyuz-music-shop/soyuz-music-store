@@ -32,46 +32,63 @@
   window.SoyuzPagesPreview = ({ screen, sheet, content, controls, node, button, row, details, paymentLabel }) => {
     const back = () => sheet.close();
     const cartButton = () => button('В корзину', back);
+    const warehouse = 'Самовывоз со склада';
+    const warehouseTerms = 'Выдача по предварительному согласованию. Отправление Ozon не создаётся.';
     return lines => {
       if (sheet.open || !lines.length) return;
       const goods = lines.reduce((sum, line) => sum + line.quantity * line.unit_price_minor, 0);
       if (!Number.isSafeInteger(goods) || goods <= 0) return;
-      const quote = { lines, goods_minor: goods, total_minor: goods, delivery_minor: 0, payer: 'shop' };
+      let method;
       function showItems() {
-        details(quote);
+        // Only redraw the totals and items when switching methods. Keep focus on the selected button.
+        content.querySelector('.pay-items')?.remove();
+        content.querySelector('.pay-summary')?.remove();
+        details({ lines, goods_minor: goods, total_minor: goods, delivery_minor: 0,
+          payer: method === warehouse ? null : 'shop' });
         const rows = content.querySelectorAll('.pay-items .pay-row');
         lines.forEach((line, i) => {
           if (!line.ean) rows[i].firstChild.append(node('small', 'cart-warning',
             'Штрихкод не указан или неоднозначен. Требуется сверка с Ozon.'));
         });
       }
-      let method;
       const step = (title, text) => {
         screen(title, text);
         sheet.querySelector('.eyebrow').textContent = 'Тест оформления · Без списаний';
       };
       function delivery() {
-        step('Как получить заказ?', 'Это пример выбора доставки. Адрес, доступные пункты и сроки уточняются на форме Ozon Pay. В тесте она не открывается.');
+        step('Как получить заказ?', '');
         const group = node('div', 'demo-options');
         group.setAttribute('role', 'group');
         group.setAttribute('aria-label', 'Способ получения');
+        const note = node('p', 'pay-note demo-method-note');
+        note.setAttribute('role', 'status');
         const next = button('Продолжить', payment, true);
-        next.disabled = !method;
-        for (const label of ['Пункт выдачи', 'Курьер']) {
-          const option = button(label, () => {
-            method = label;
-            for (const item of group.children) item.setAttribute('aria-pressed', String(item === option));
-            next.disabled = false;
-          });
-          option.setAttribute('aria-pressed', String(method === label));
+        const options = ['Пункт выдачи', 'Курьер', warehouse];
+        function select(label) {
+          method = label;
+          options.forEach((value, i) => group.children[i].setAttribute('aria-pressed', String(value === method)));
+          next.disabled = !method;
+          note.textContent = method === warehouse ? warehouseTerms : method
+            ? 'Адрес и сроки уточняются на форме Ozon Pay. В тесте она не открывается.' : '';
+          showItems();
+        }
+        for (const label of options) {
+          const option = button(label, () => select(label));
+          if (label === warehouse) {
+            option.classList.add('demo-warehouse');
+            option.setAttribute('aria-label', label);
+            option.setAttribute('aria-description', 'Доставка 0 ₽');
+            option.append(node('span', 'demo-cost', '0 ₽'));
+          }
           group.append(option);
         }
-        content.append(group);
-        showItems();
+        content.append(group, note);
+        select(method);
         controls.append(next, cartButton());
       }
       function summary() {
         content.append(row('Получение', method));
+        if (method === warehouse) content.append(node('p', 'pay-note demo-method-note', warehouseTerms));
         showItems();
       }
       function payment() {
