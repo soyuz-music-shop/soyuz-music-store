@@ -315,7 +315,11 @@
     }
     controls.append(button('Обновить статус', () => show(id)), button('Мои заказы', orders));
   }
-  window.SoyuzCheckout = Object.freeze({ available, open, orders, show: id => show(id) });
+  // Only the static Pages demo has this script. It receives presentation helpers only.
+  const preview = !available && document.documentElement.hasAttribute('data-checkout-demo')
+    ? window.SoyuzPagesPreview?.({ screen, sheet, content, controls, node, button, row, details, paymentLabel })
+    : undefined;
+  window.SoyuzCheckout = Object.freeze({ available, open, orders, show: id => show(id), preview });
   window.addEventListener('pageshow', event => {
     const id = new URL(location.href).searchParams.get('pay_order');
     if (available && uuid(id)) show(id);

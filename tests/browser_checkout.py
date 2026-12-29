@@ -3,6 +3,7 @@
 Set TEST_STOREFRONT to the built server/app/storefront for the 199 integration tests.
 """
 import os
+import re
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import unittest
@@ -15,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = os.getenv('TEST_STOREFRONT')
 SHOP = 'https://shop.soyuz-music.ru'
 PAGES = 'https://soyuz-music-shop.github.io'
+PROJECT = '/soyuz-music-store/'
+DEMO = PAGES + PROJECT + '?test=ozon'
 HOSTED = 'https://checkout.invalid/provider'
 CSRF = 'c' * 43
 ORDER = 'f7ca55e3-7ae4-45ca-9c52-6deea96f2689'
@@ -48,6 +51,7 @@ class CheckoutUI(unittest.TestCase):
         self.page.on('pageerror', lambda e: self.errors.append(str(e)))
         self.seen = []
         self.hosted = []
+        self.api_attempts = []
         self.quote = dict(ok=True, quote_id=QUOTE, mode='seller', payer='shop', lines=[LINE],
                           goods_minor=129950, total_minor=129950, delivery_minor=0)
         self.order = dict(self.quote, order_id=ORDER, payment='pending', payment_url=None, can_retry=False,
@@ -69,6 +73,13 @@ class CheckoutUI(unittest.TestCase):
     def route(self, route):
         req = route.request
         url = urlsplit(req.url)
+        if (req.method != 'GET' or '/api/' in url.path or
+                req.resource_type in ('fetch', 'xhr', 'ping', 'eventsource') and
+                (url.hostname != 'soyuz-music-shop.github.io' or url.path not in {
+                    PROJECT + name for name in ('products.json', 'admin-overrides.json',
+                                                'site-content.json', 'editorial-data.json')
+                })):
+            self.api_attempts.append((req.method, url.hostname, url.path))
         if req.url == HOSTED:
             self.hosted.append(req.headers)
             return route.fulfill(content_type='text/html', body='<p>Hosted payment fixture</p>')
@@ -95,7 +106,8 @@ class CheckoutUI(unittest.TestCase):
             return route.fulfill(status=404, json=dict(ok=False, error='not_found'))
         if self.server:
             return self.server_route(route, url.path)
-        path = url.path.strip('/') or 'index.html'
+        # Serve identical static files under a project path, the root and a decoy path.
+        path = url.path.removeprefix(PROJECT).removeprefix('/another-site/').strip('/') or 'index.html'
         if path == 'products.json':
             return route.fulfill(json=self.products)
         if path == 'admin-overrides.json' and self.overrides is not None:
@@ -163,6 +175,108 @@ class CheckoutUI(unittest.TestCase):
 
     def check_width(self, selector):
         self.assertTrue(self.page.locator(selector).evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'))
+
+    def demo_step(self, label):
+        expect(self.dialog).to_be_visible()
+        expect(self.dialog).to_contain_text(re.compile('тест|пример', re.IGNORECASE))
+        expect(self.dialog.locator('a, iframe, form, input, textarea, [contenteditable=true]')).to_have_count(0)
+        self.check_width('#pay-dialog')
+        self.dialog.get_by_role('button', name=label, exact=True).click()
+
+    def demo_cart(self):
+        self.page.set_viewport_size(dict(width=360, height=700))
+        self.page.goto(DEMO)
+        expect(self.page.locator('#checkout-demo')).to_be_visible()
+        expect(self.page.locator('#cart-count')).to_have_text('0')
+        expect(self.page.locator('#favorite-count')).to_have_text('0')
+        expect(self.page.locator('#account-button')).to_be_hidden()
+        self.check_width('#checkout-demo')
+        self.page.locator('#demo-start').click()
+        expect(self.page.locator('#cart-dialog')).to_be_visible()
+        expect(self.page.locator('#cart-count')).to_have_text('1')
+        self.check_width('#cart-dialog')
+        expect(self.page.locator('.checkout-button')).to_have_text('Оформить тестовый заказ')
+
+    def assert_demo_isolated(self):
+        self.assertEqual(self.page.url, DEMO)
+        self.assertFalse(self.seen or self.hosted)
+        self.assertEqual(self.shadow_requests, 0)
+        self.assertEqual(self.api_attempts, [])
+        self.assertEqual(len(self.ctx.pages), 1)
+
+    def test_demo_pickup_decline_retry_refund_isolated(self):
+        self.page.goto(PAGES + PROJECT)
+        self.page.locator('[data-buy="CD-002"]').click()
+        self.page.locator('[data-favorite="CD-002"]').click()
+        storage = "() => ['soyuz-cart','soyuz-favorites'].map(k => localStorage.getItem(k))"
+        previous = self.page.evaluate(storage)
+        self.assertEqual(previous, ['["CD-002"]', '["CD-002"]'])
+        self.api_attempts.clear()
+        self.demo_cart()
+        expect(self.page.locator('#cart-items [data-offer="LP-001"]')).to_have_count(1)
+        self.page.locator('[data-step="1"]').click()
+        expect(self.page.locator('#cart-total')).to_have_text('2 599 ₽')
+        self.page.locator('.checkout-button').click()
+        expect(self.dialog).to_contain_text('Штрихкод не указан')
+        expect(self.dialog.get_by_role('button', name='Продолжить')).to_be_disabled()
+        self.demo_step('Пункт выдачи')
+        self.demo_step('Продолжить')
+        expect(self.dialog).to_contain_text('Пункт выдачи')
+        self.demo_step('Отказ')
+        expect(self.title).to_contain_text('Оплата не прошла')
+        self.demo_step('Повторить попытку')
+        self.demo_step('Успешная оплата')
+        expect(self.title).to_contain_text('Оплачено')
+        self.demo_step('Показать возврат')
+        expect(self.title).to_contain_text('Деньги возвращены')
+        self.demo_step('В корзину')
+        expect(self.dialog).to_be_hidden()
+        expect(self.page.locator('#cart-dialog')).to_be_visible()
+        self.assert_demo_isolated()
+        self.assertEqual(self.page.evaluate(storage), previous)
+        self.page.locator('#cart-dialog .close-button').click()
+        self.page.locator('#checkout-demo a').click()
+        expect(self.page).to_have_url(PAGES + PROJECT)
+        expect(self.page.locator('#checkout-demo')).to_be_hidden()
+        expect(self.page.locator('#favorite-count')).to_have_text('1')
+        self.page.locator('#cart-button').click()
+        expect(self.page.locator('#cart-items [data-offer="CD-002"]')).to_have_count(1)
+        expect(self.page.locator('#cart-count')).to_have_text('1')
+        expect(self.page.locator('.checkout-button')).to_be_disabled()
+
+    def test_demo_courier_pending(self):
+        self.products = [PRODUCTS[2], dict(PRODUCTS[0], ean=LINE['ean'])]
+        # An expired regular session must not trigger token refresh or logout during the preview.
+        self.page.add_init_script("""localStorage.setItem('soyuz-auth-session',
+            JSON.stringify({refresh_token: 'fixture', expires_at: 1}))""")
+        self.demo_cart()
+        self.page.locator('.checkout-button').click()
+        expect(self.dialog).to_contain_text(LINE['ean'])
+        self.demo_step('Курьер')
+        self.demo_step('Продолжить')
+        expect(self.dialog).to_contain_text('Курьер')
+        self.demo_step('Ожидание')
+        expect(self.title).to_contain_text('Ожидаем подтверждение')
+        self.demo_step('Показать подтверждение')
+        expect(self.title).to_contain_text('Оплачено')
+        self.demo_step('В корзину')
+        expect(self.dialog).to_be_hidden()
+        expect(self.page.locator('#cart-dialog')).to_be_visible()
+        self.assert_demo_isolated()
+        self.assertEqual(self.page.evaluate("JSON.parse(localStorage.getItem('soyuz-auth-session'))"),
+                         {'refresh_token': 'fixture', 'expires_at': 1})
+
+    def test_demo_only_on_explicit_pages_url(self):
+        for url in (PAGES + PROJECT, PAGES + PROJECT + '?test=other', DEMO + '&extra=x',
+                    PAGES + '/another-site/?test=ozon', SHOP + PROJECT + '?test=ozon'):
+            with self.subTest(url=url):
+                self.page.goto(url)
+                expect(self.page.locator('[data-buy="LP-001"]').first).to_be_attached()
+                expect(self.page.locator('#checkout-demo')).to_be_hidden()
+                self.page.locator('#cart-button').click()
+                expect(self.page.locator('.checkout-button')).to_be_disabled()
+                expect(self.page.locator('.checkout-button')).not_to_have_text('Оформить тестовый заказ')
+        self.assertFalse(self.seen or self.hosted)
 
     def test_real_catalog_count_on_pages(self):
         for size, expected in [(1,'1 товар'),(3,'3 товара'),(11,'11 товаров'),(21,'21 товар')]:

@@ -14,21 +14,35 @@
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    if (location.origin === 'https://soyuz-music-shop.github.io'
+      && ['/soyuz-music-store/', '/soyuz-music-store/index.html'].includes(location.pathname)
+      && location.search === '?test=ozon') {
+      document.documentElement.setAttribute('data-checkout-demo', '');
+    }
   </script>
   <script src="theme.js?v=1"></script>
   <link rel="preload" as="image" type="image/webp" href="hero-new-shelf.webp?v=43" media="(min-width: 901px)" fetchpriority="high">
   <link rel="stylesheet" href="styles.css?v=52">
   <link rel="stylesheet" href="editorial.css?v=21">
-  <link rel="stylesheet" href="checkout.css?v=1">
+  <link rel="stylesheet" href="checkout.css?v=2">
   <script src="auth-config.js?v=31"></script>
-  <script src="auth.js?v=47" defer></script>
+  <script src="auth.js?v=48" defer></script>
   <script src="external-browser.js?v=31" defer></script>
-  <script src="checkout.js?v=1" defer></script>
-  <script src="shadow-catalog.js?v=1" defer></script>
-  <script src="app.js?v=54" defer></script>
+  <script src="checkout-demo.js?v=1" defer></script>
+  <script src="checkout.js?v=2" defer></script>
+  <script src="shadow-catalog.js?v=2" defer></script>
+  <script src="app.js?v=55" defer></script>
   <script src="editorial.js?v=7" defer></script>
 </head>
 <body>
+  <aside id="checkout-demo" aria-label="Тест оформления" hidden>
+    <div>
+      <strong>Тест оформления</strong>
+      <p>Проверьте корзину и экраны доставки и оплаты. Данные не отправляются в Ozon. Списаний нет.</p>
+    </div>
+    <button id="demo-start" class="primary-button" type="button" disabled>Загружаем каталог…</button>
+    <a href="./">Выйти из теста</a>
+  </aside>
   <header class="site-header marketplace-site-header" id="top">
     <a class="brand" href="#top" aria-label="Союз Мьюзик — на главную">
       <img class="site-logo" src="logo-theme.png?v=12" alt="Союз Мьюзик" width="112" height="112">

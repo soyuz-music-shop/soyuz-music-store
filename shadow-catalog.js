@@ -151,5 +151,5 @@
     document.addEventListener('visibilitychange', resume);
     return check;
   }
-  window.SoyuzShadow = Object.freeze({ read, apply, marked });
+  window.SoyuzShadow = Object.freeze({ read, apply, marked, code });
 })();

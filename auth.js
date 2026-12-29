@@ -1,4 +1,5 @@
 (() => {
+  if (document.documentElement.hasAttribute('data-checkout-demo')) return;
   const config = window.SOYUZ_AUTH_CONFIG || {};
   const isAccountPage = document.body.dataset.page === 'account';
   const dialog = document.querySelector('#auth-dialog');

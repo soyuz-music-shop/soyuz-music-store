@@ -135,6 +135,7 @@ document.addEventListener('visibilitychange', () => {
 
 let products = [];
 let checkSnapshot;
+const checkoutDemo = document.documentElement.hasAttribute('data-checkout-demo');
 let artistNames = [];
 let waitlistRows = [];
 
@@ -156,8 +157,8 @@ const state = {
   sort: 'new',
   favoritesOnly: false,
   visibleCount: 48,
-  favorites: new Set(JSON.parse(localStorage.getItem('soyuz-favorites') || '[]')),
-  cart: readCart()
+  favorites: new Set(checkoutDemo ? [] : JSON.parse(localStorage.getItem('soyuz-favorites') || '[]')),
+  cart: checkoutDemo ? [] : readCart()
 };
 
 const el = (selector) => document.querySelector(selector);
@@ -522,6 +523,7 @@ function render() {
   el('#load-more').hidden = state.visibleCount >= result.length;
   el('#favorite-count').textContent = state.favorites.size;
   el('#cart-count').textContent = state.cart.length;
+  if (checkoutDemo) updateDemoButton();
   el('#favorites-button').classList.toggle('selected', state.favoritesOnly);
   el('#favorites-back').hidden = !state.favoritesOnly;
   renderNotifications();
@@ -550,6 +552,7 @@ function renderNotifications() {
 }
 
 function persist() {
+  if (checkoutDemo) return;
   localStorage.setItem('soyuz-favorites', JSON.stringify([...state.favorites]));
   localStorage.setItem('soyuz-cart', JSON.stringify(state.cart));
 }
@@ -606,6 +609,10 @@ document.addEventListener('click', async event => {
     return;
   }
   if (waitlist) {
+    if (checkoutDemo) {
+      toast('Лист ожидания отключён в тесте');
+      return;
+    }
     const product = products.find(item => item.id === waitlist.dataset.waitlist);
     if (!product) return;
     if (window.SOYUZ_AUTH?.isWaiting(product.id)) {
@@ -874,6 +881,13 @@ function renderCart() {
   });
   el('#cart-items').innerHTML = lines.join('') || '<p>Корзина пока пуста.</p>';
   el('#cart-total').textContent = invalid ? '—' : money(total / 100);
+  if (checkoutDemo) {
+    el('.checkout-button').disabled = !result.length || invalid || !window.SoyuzCheckout?.preview;
+    el('#cart-note').textContent = invalid ? 'Проверьте количество, наличие и цены товаров.'
+      : 'Тест без списаний и резервов. Цены и наличие взяты из каталога сайта без сверки с Ozon.';
+    updateDemoButton();
+    return;
+  }
   const available = window.SoyuzCheckout?.available;
   el('.checkout-button').disabled = !available || invalid || !verified;
   el('#cart-orders').hidden = !available;
@@ -884,6 +898,7 @@ function renderCart() {
 }
 
 window.addEventListener('storage', event => {
+  if (checkoutDemo) return;
   if (event.key !== 'soyuz-cart' && event.key !== null) return;
   state.cart = readCart();
   el('#cart-count').textContent = state.cart.length;
@@ -895,6 +910,30 @@ el('#cart-button').addEventListener('click', () => {
   renderCart();
   el('#cart-dialog').showModal();
 });
+function updateDemoButton() {
+  const start = el('#demo-start');
+  start.disabled = !window.SoyuzCheckout?.preview || (!state.cart.length && !products.some(onSale));
+  start.textContent = !window.SoyuzCheckout?.preview ? 'Тест недоступен'
+    : start.disabled ? 'Нет доступных товаров'
+    : state.cart.length ? 'Открыть тестовую корзину' : 'Добавить товар и начать';
+}
+if (checkoutDemo) {
+  el('#checkout-demo').hidden = false;
+  el('#account-button').hidden = true;
+  el('#notification-button').hidden = true;
+  el('#cart-title').textContent = 'Тестовая корзина';
+  el('.checkout-button').textContent = 'Оформить тестовый заказ';
+  el('#demo-start').addEventListener('click', () => {
+    checkSnapshot?.();
+    if (!state.cart.length) {
+      const product = products.find(onSale);
+      if (!product) return;
+      state.cart.push(product.id);
+      el('#cart-count').textContent = state.cart.length;
+    }
+    el('#cart-button').click();
+  });
+}
 el('#notification-button').addEventListener('click', async () => {
   if (!window.SOYUZ_AUTH?.getSession()?.access_token) {
     el('#account-button').click();
@@ -938,6 +977,13 @@ el('#cart-items').addEventListener('click', event => {
 el('.checkout-button').addEventListener('click', () => {
   checkSnapshot?.();
   const { result, invalid, verified } = cartLines();
+  if (checkoutDemo) {
+    if (result.length && !invalid) window.SoyuzCheckout?.preview?.(result.map(({ product, line }) => ({
+      ...line, title: [product.artist, product.title].filter(Boolean).join(' · '),
+      ean: window.SoyuzShadow.code(product)
+    })));
+    return;
+  }
   if (invalid || !verified || !window.SoyuzCheckout?.available) return;
   const lines = result.map(item => item.line);
   window.SoyuzCheckout.open(lines, () => {
@@ -1047,6 +1093,7 @@ async function loadProducts() {
     renderFeaturedCarousel();
   } catch (error) {
     el('#product-grid').innerHTML = '<p class="loading">Не удалось загрузить каталог. Обновите страницу.</p>';
+    if (checkoutDemo) el('#demo-start').textContent = 'Обновите страницу';
     console.error(error);
   }
 }
