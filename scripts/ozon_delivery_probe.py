@@ -11,7 +11,7 @@ bank = pay.bank
 ORDER = "e87ed780-6b65-4e81-ad1f-08be37375fa6"
 ANCHOR = "ac5900d5-a2fa-48f7-a928-176db3efcfcf"
 # The unique EAN 4610297811096 on the test storefront resolves to this Seller offer.
-ITEM = {**pay.PRODUCT, "extId": "4610297811096", "name": "Тест доставки · Ляпис Трубецкой · Свежий ветер (MC)"}
+ITEM = {**pay.PRODUCT, "extId": "4610297811096", "name": "Тест Ляпис Трубецкой Свежий ветер"}
 DELIVERY = {"isEnabled": True, "provider": bank.PROVIDER["seller"], "payMode": bank.PAYER["shop"]}
 
 
