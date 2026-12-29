@@ -229,6 +229,15 @@ class ProbeTests(unittest.TestCase):
         del self.details["deliverySettings"]
         self.invoke(expected="verification_failed", stage="details")
 
+    def test_receipt_off_in_test_mode_may_omit_fiscal_classification_value(self):
+        for obj in (self.created, self.details):
+            obj["fiscalizationType"] = "FISCAL_TYPE_UNSPECIFIED"
+        self.invoke("create")
+        for bad in ({"enableFiscalization": True}, {"enableFiscalization": "false"},
+                    {"isTestMode": False}, {"fiscalizationType": "FISCAL_TYPE_DOUBLE"}):
+            with self.subTest(field=next(iter(bad))), patch.dict(self.details, bad):
+                self.invoke(expected="verification_failed", stage="details")
+
     def test_missing_essential_fields_and_unknown_status(self):
         for obj, keys in (
             (self.status, ("orderId", "originalAmount", "remainingAmount", "status", "extId")),

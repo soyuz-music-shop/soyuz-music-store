@@ -448,7 +448,6 @@ class CheckoutUI(unittest.TestCase):
             expect(self.dialog).to_contain_text('100% предоплата')
             expect(self.dialog).to_contain_text('Выдача по предварительному согласованию')
             expect(self.dialog).to_contain_text('банк подтвердит оплату полной суммы заказа')
-            expect(self.dialog).to_contain_text('Оплатить на месте нельзя')
             expect(self.dialog).to_contain_text('Отправление Ozon не создаётся')
             expect(self.dialog).not_to_contain_text('Ozon Pay')
             expect(self.dialog).to_contain_text(LINE['ean'])
@@ -468,11 +467,13 @@ class CheckoutUI(unittest.TestCase):
         self.demo_step('Самовывоз со склада')
         self.demo_step('Продолжить')
         for action, title in (('Отказ', 'Оплата не прошла'), ('Ожидание', 'Ожидаем подтверждение'),
-                              ('Показать подтверждение', 'Пример полной оплаты'),
+                              ('Показать подтверждение', 'Оплачено'),
                               ('Показать возврат', 'Деньги возвращены')):
             self.demo_step(action)
             expect(self.title).to_contain_text(title)
-            expect(self.dialog).to_contain_text('В тесте выдача закрыта')
+            preview = self.dialog.locator('.pay-row').filter(has_text='Пример для сотрудника')
+            expect(preview.locator('strong')).to_have_text('Можно выдавать' if title == 'Оплачено' else 'Не выдавать')
+            expect(self.dialog).to_contain_text('Тест без списания')
             expect(self.dialog).to_contain_text('Реального платежа и резерва товара нет')
             expect(self.dialog).to_contain_text('100% предоплата')
             expect(self.dialog.get_by_role('button', name=re.compile('выдать|при получении', re.I))).to_have_count(0)

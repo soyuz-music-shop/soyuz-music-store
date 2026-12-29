@@ -33,7 +33,7 @@
     const back = () => sheet.close();
     const cartButton = () => button('В корзину', back);
     const warehouse = 'Самовывоз со склада';
-    const warehouseTerms = 'Только 100% предоплата. Выдача по предварительному согласованию и только после того, как банк подтвердит оплату полной суммы заказа. Оплатить на месте нельзя. Отправление Ozon не создаётся.';
+    const warehouseTerms = '100% предоплата. Забрать заказ можно, как только банк подтвердит оплату полной суммы заказа. Выдача по предварительному согласованию. Отправление Ozon не создаётся.';
     return lines => {
       if (sheet.open || !lines.length) return;
       const goods = lines.reduce((sum, line) => sum + line.quantity * line.unit_price_minor, 0);
@@ -99,11 +99,13 @@
           button('Изменить доставку', delivery), cartButton());
       }
       function result(status) {
-        const title = method === warehouse && status === 'paid'
-          ? 'Пример полной оплаты' : 'Пример экрана «' + paymentLabel(status) + '»';
+        const title = 'Пример экрана «' + paymentLabel(status) + '»';
         step(title, method === warehouse
-          ? 'В тесте выдача закрыта. Реального платежа и резерва товара нет.'
+          ? 'Тест без списания. Реального платежа и резерва товара нет.'
           : 'Это демонстрация. Деньги не списывались и не возвращались. Товар не зарезервирован, отправления нет.');
+        if (method === warehouse) {
+          content.append(row('Пример для сотрудника', status === 'paid' ? 'Можно выдавать' : 'Не выдавать'));
+        }
         summary();
         if (status === 'failed') controls.append(button('Повторить попытку', payment, true));
         if (status === 'paid') controls.append(button('Показать возврат', () => result('refunded'), true));

@@ -92,7 +92,14 @@ def validate_fields(obj):
     for key in ("amount", "originalAmount"):
         if key in obj:
             bank.check(bank.amount(obj[key]) == 100)
-    bank.check(all(obj.get(key, value) == value for key, value in SETTINGS.items()))
+    # This isolated test explicitly disables receipt issuance. Ozon returns
+    # FISCAL_TYPE_UNSPECIFIED in this case even when SINGLE was requested.
+    bank.check(obj.get("enableFiscalization", False) is False)
+    for key, value in SETTINGS.items():
+        if (key == "fiscalizationType" and obj.get("isTestMode") is True
+                and obj.get(key) == "FISCAL_TYPE_UNSPECIFIED"):
+            continue
+        bank.check(obj.get(key, value) == value)
     bank.check(all(obj.get(key, value) == value for key, value in RETURNS.items()))
     bank.check(
         not obj.get("notificationUrl")
