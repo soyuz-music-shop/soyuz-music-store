@@ -2,9 +2,15 @@ import argparse
 import html
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+if __package__:
+    from .sync_ozon import by_barcode, exact_ean, load_projection, save_products
+else:
+    from sync_ozon import by_barcode, exact_ean, load_projection, save_products
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,6 +131,8 @@ def parse_workbook(path, existing):
     sheet = workbook[workbook.sheetnames[0]]
     raw_headers = next(sheet.iter_rows(min_row=2, max_row=2, values_only=True))
     headers = {normalize_header(value): index for index, value in enumerate(raw_headers) if value is not None}
+    barcode_columns = [i for i, header in enumerate(raw_headers) if normalize_header(header) in
+                       {"штрихкод (серийный номер / ean)", "штрихкод", "ean", "barcode"}]
     imported = []
 
     for row in sheet.iter_rows(min_row=5, values_only=True):
@@ -138,7 +146,14 @@ def parse_workbook(path, existing):
         product_type = row_get(row, headers, "Тип")
         carrier = row_get(row, headers, "Тип носителя", "Тип книги")
         category = category_for(product_type, carrier)
-        old = existing.get(product_id, {})
+        # Numeric Excel cells have already lost leading zeros. Never infer them.
+        codes = {exact_ean(row[i]) for i in barcode_columns if i < len(row) and row[i] not in (None, "")}
+        code = next(iter(codes)) if len(codes) == 1 else None
+        if not code:
+            continue
+        old = existing.get(code, {})
+        if old is None or old and old["id"] != product_id:
+            continue
         fallback_artist = row_get(row, headers, "Автор на обложке", "Автор", "Исполнитель") or old.get("artist", "")
         artist, title = split_name(product_name, fallback_artist)
         main_image = text(row_get(row, headers, "Ссылка на главное фото"))
@@ -152,12 +167,13 @@ def parse_workbook(path, existing):
         product = {
             **old,
             "id": product_id,
+            "ean": code,
             "category": category,
             "artist": artist,
             "title": title,
-            "price": number(row_get(row, headers, "Предельная цена, руб.")),
-            "oldPrice": number(row_get(row, headers, "Зачёркнутая цена, руб.")),
-            "available": bool(old.get("available", False)),
+            "price": old.get("price", 0),
+            "oldPrice": old.get("oldPrice", 0),
+            "available": old.get("available", False),
             "year": year or number(old.get("year")),
             "format": text(carrier) or text(product_type),
             "detail": f"{weight} г" if weight else text(old.get("detail")),
@@ -167,12 +183,13 @@ def parse_workbook(path, existing):
             "image2": images[1] if len(images) > 1 else text(old.get("image2")),
             "images": images or old.get("images", []),
             "description": description or text(old.get("description")),
-            "specs": make_specs(row, headers, category, artist, carrier, product_type),
+            "specs": {**(old.get("specs") or {}), **make_specs(row, headers, category, artist, carrier, product_type)},
             "genre": genre or text(old.get("genre")),
             "publisher": publisher or text(old.get("publisher")),
-            "source": "book" if category == "book" else "music",
-            "stock": number(old.get("stock")),
+            "source": old.get("source") or ("book" if category == "book" else "music"),
+            "stock": old.get("stock", 0),
         }
+        product["specs"]["Штрихкод"] = code
         imported.append(product)
 
     workbook.close()
@@ -189,20 +206,37 @@ def main():
     catalog_path = args.catalog
     output_path = args.output or catalog_path
     products = json.loads(catalog_path.read_text(encoding="utf-8")) if catalog_path.exists() else []
-    existing = {str(product.get("id", "")): product for product in products}
+    projected = load_projection(products, catalog_path)
+    if projected is not None:
+        products = projected
+    existing = by_barcode(products)
+    used = {p["id"] for p in products}
+    batches = [parse_workbook(path, existing) for path in args.files]
+    imported = by_barcode(product for batch in batches for product in batch)
+    offers = Counter(product["id"] for batch in batches for product in batch)
     imported_count = 0
-
-    for file_path in args.files:
-        if not file_path.exists() or file_path.suffix.lower() != ".xlsx":
-            continue
-        batch = parse_workbook(file_path, existing)
-        imported_count += len(batch)
+    for path, batch in zip(args.files, batches):
+        before = imported_count
         for product in batch:
-            existing[str(product["id"])] = product
-
-    result = list(existing.values())
-    result.sort(key=lambda product: (text(product.get("publishedAt")), text(product.get("id"))), reverse=True)
-    output_path.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            code = product["ean"]
+            if not imported.get(code):
+                continue
+            old = existing.get(code)
+            if old is not None:
+                old.update(product)
+            elif (projected is None and code not in existing and product["id"] not in used
+                  and offers[product["id"]] == 1):
+                products.append(product)
+                used.add(product["id"])
+            else:
+                continue
+            imported_count += 1
+        # A successful run deletes every input workbook in import-excel.yml.
+        # Abort the entire batch before writing if any workbook would be lost.
+        if imported_count == before:
+            raise SystemExit(f"{path.name} — нет пригодных строк с однозначным штрихкодом. Каталог сохранён без изменений.")
+    result = products
+    save_products(result, output_path)
     print(f"Imported {imported_count} rows; catalog now has {len(result)} products")
 
 

@@ -134,6 +134,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 let products = [];
+let checkSnapshot;
 let artistNames = [];
 let waitlistRows = [];
 
@@ -156,12 +157,14 @@ const state = {
   favoritesOnly: false,
   visibleCount: 48,
   favorites: new Set(JSON.parse(localStorage.getItem('soyuz-favorites') || '[]')),
-  cart: JSON.parse(localStorage.getItem('soyuz-cart') || '[]')
+  cart: readCart()
 };
 
 const el = (selector) => document.querySelector(selector);
 const all = (selector) => [...document.querySelectorAll(selector)];
 const money = (value) => new Intl.NumberFormat('ru-RU').format(value) + ' ₽';
+const itemPrice = product => product.price > 0 ? money(product.price) : '—';
+const onSale = product => product.price > 0 && product.available !== false && cartLimit(product) > 0;
 const NEW_PRODUCT_WINDOW_DAYS = 7;
 
 function isRecentlyPublished(value, windowDays = NEW_PRODUCT_WINDOW_DAYS) {
@@ -426,11 +429,14 @@ function filteredProducts() {
       && editionMatches(product, state.edition)
       && (!artistQuery || normalizeSearchText(product.artist).includes(artistQuery))
       && labelMatches(product, state.label)
-      && (!state.stockOnly || product.available !== false)
-      && product.price <= state.maxPrice
+      && (!state.stockOnly || onSale(product))
+      && (product.price == null || product.price <= state.maxPrice)
       && (!state.favoritesOnly || state.favorites.has(product.id));
   });
   result.sort((a, b) => {
+    if (state.sort.startsWith('price-') && (a.price == null || b.price == null)) {
+      return Number(a.price == null) - Number(b.price == null);
+    }
     if (state.sort === 'price-asc') return a.price - b.price;
     if (state.sort === 'price-desc') return b.price - a.price;
     if (state.sort === 'title') return `${a.artist}${a.title}`.localeCompare(`${b.artist}${b.title}`, 'ru');
@@ -441,7 +447,7 @@ function filteredProducts() {
 
 function productCard(product) {
   const favorite = state.favorites.has(product.id);
-  const available = product.available !== false;
+  const available = onSale(product);
   const waiting = window.SOYUZ_AUTH?.isWaiting(product.id) || false;
   const cover = product.image
     ? `<img class="cover-image" src="${safe(product.image)}" alt="" loading="lazy" decoding="async">`
@@ -460,7 +466,7 @@ function productCard(product) {
       <div class="product-title-row"><div class="product-title-copy"><h3>${safe(displayName.artist)}</h3>${displayName.title ? `<h4>${safe(displayName.title)}</h4>` : ''}</div><button class="favorite-button ${favorite ? 'active' : ''}" type="button" data-favorite="${safe(product.id)}" aria-label="${favorite ? 'Убрать из избранного' : 'Добавить в избранное'}">${favorite ? '♥' : '♡'}</button></div>
       ${displayName.details ? `<p class="album-details">${safe(displayName.details)}</p>` : '<p class="album-details empty" aria-hidden="true"></p>'}
       ${badges.length ? `<div class="chips">${badges.map(label => `<span>${safe(label)}</span>`).join('')}</div>` : ''}
-      <div class="price-row"><span class="price">${money(product.price)}</span><span class="stock ${available ? '' : 'out'}">${available ? '✓ В продаже' : 'Нет в наличии'}</span></div>
+      <div class="price-row"><span class="price">${itemPrice(product)}</span><span class="stock ${available ? '' : 'out'}">${available ? '✓ В продаже' : 'Нет в наличии'}</span></div>
       <button class="buy-button" type="button" ${available ? `data-buy="${safe(product.id)}"` : `data-waitlist="${safe(product.id)}"${waiting ? ' data-waiting="true" aria-pressed="true"' : ''}`}>${available ? 'В корзину' : (waiting ? '✓ В листе ожидания' : 'Сообщить о поступлении')}</button>
     </div>
   </article>`;
@@ -472,7 +478,7 @@ function openProduct(product) {
   if (!product) return;
   openProductId = product.id;
   const favorite = state.favorites.has(product.id);
-  const available = product.available !== false;
+  const available = onSale(product);
   const waiting = window.SOYUZ_AUTH?.isWaiting(product.id) || false;
   const images = (product.images?.length ? product.images : [product.image]).filter(Boolean);
   const specs = Object.entries(product.specs || {});
@@ -489,7 +495,7 @@ function openProduct(product) {
       <h2>${safe(displayName.artist)}</h2>
       ${displayName.title ? `<p class="detail-title">${safe(displayName.title)}</p>` : ''}
       ${displayName.details ? `<p class="album-details detail-name-details">${safe(displayName.details)}</p>` : ''}
-      <div class="detail-price-row"><strong>${money(product.price)}</strong><span class="stock ${available ? '' : 'out'}">${available ? '✓ В продаже' : 'Нет в наличии'}</span></div>
+      <div class="detail-price-row"><strong>${itemPrice(product)}</strong><span class="stock ${available ? '' : 'out'}">${available ? '✓ В продаже' : 'Нет в наличии'}</span></div>
       <div class="detail-actions">
         <button class="buy-button" type="button" ${available ? `data-buy="${safe(product.id)}"` : `data-waitlist="${safe(product.id)}"${waiting ? ' data-waiting="true" aria-pressed="true"' : ''}`}>${available ? 'В корзину' : (waiting ? '✓ В листе ожидания' : 'Сообщить о поступлении')}</button>
         <button class="detail-favorite ${favorite ? 'active' : ''}" type="button" data-favorite="${safe(product.id)}">${favorite ? '♥ В избранном' : '♡ В избранное'}</button>
@@ -525,7 +531,7 @@ function availableNotifications() {
   const productMap = new Map(products.map(product => [String(product.id), product]));
   return waitlistRows
     .map(row => ({ row, product: productMap.get(String(row.product_id)) }))
-    .filter(item => item.product?.available !== false);
+    .filter(item => item.product && onSale(item.product));
 }
 
 function renderNotifications() {
@@ -580,8 +586,19 @@ document.addEventListener('click', async event => {
     return;
   }
   if (buy) {
+    checkSnapshot?.();
     const product = products.find(item => item.id === buy.dataset.buy);
-    if (!product) return;
+    if (!product || !onSale(product)) return;
+    const count = state.cart.filter(id => id === product.id).length;
+    if (count >= cartLimit(product) || (!count && new Set(state.cart).size >= 100)) {
+      if (el('#product-dialog').open) el('#product-dialog').close();
+      renderCart();
+      el('#cart-note').textContent = count >= cartLimit(product)
+        ? 'Больше экземпляров этого товара добавить нельзя.'
+        : 'В заказе может быть до 100 разных товаров.';
+      el('#cart-dialog').showModal();
+      return;
+    }
     state.cart.push(product.id);
     persist();
     render();
@@ -795,20 +812,86 @@ el('.menu-toggle').addEventListener('click', event => {
   event.currentTarget.setAttribute('aria-expanded', String(open));
 });
 
-function renderCart() {
-  const counts = state.cart.reduce((acc, id) => ((acc[id] = (acc[id] || 0) + 1), acc), {});
-  const lines = Object.entries(counts).map(([id, count]) => {
-    const product = products.find(item => item.id === id);
-    if (!product) return '';
-    const displayName = productDisplayName(product);
-    const secondary = [displayName.title, displayName.details].filter(Boolean).join(' ');
-    return `<div class="cart-line"><span><b>${safe(displayName.artist)}</b>${secondary ? `<br><small>${safe(secondary)}</small>` : ''}</span><span>${count} × ${money(product.price)}</span><button type="button" data-remove="${safe(id)}">Удалить</button></div>`;
-  });
-  el('#cart-items').innerHTML = lines.join('') || '<p>Корзина пока пуста.</p>';
-  el('#cart-total').textContent = money(state.cart.reduce((sum, id) => sum + (products.find(product => product.id === id)?.price || 0), 0));
+function readCart() {
+  try {
+    const ids = JSON.parse(localStorage.getItem('soyuz-cart') || '[]');
+    return Array.isArray(ids) ? ids.filter(id => typeof id === 'string' || Number.isSafeInteger(id)) : [];
+  } catch {
+    return [];
+  }
 }
 
+function cartLimit(product) {
+  if (product.available === false) return 0;
+  return product.stock == null ? 99 : Number.isSafeInteger(product.stock) ? Math.max(0, Math.min(99, product.stock)) : 0;
+}
+
+function cartLines() {
+  const counts = new Map();
+  state.cart.forEach(id => counts.set(id, (counts.get(id) || 0) + 1));
+  const result = [];
+  let total = 0;
+  let invalid = counts.size > 100;
+  for (const [id, quantity] of counts) {
+    const product = products.find(item => item.id === id);
+    if (!product) {
+      invalid = true;
+      continue;
+    }
+    const limit = cartLimit(product);
+    const minor = Math.round(product.price * 100);
+    const priced = Number.isSafeInteger(minor) && minor > 0 && minor <= 1000000000 && minor / 100 === Number(product.price);
+    if (!priced || quantity > limit) invalid = true;
+    if (priced) total += minor * quantity;
+    result.push({ product, limit, priced, line: { ean: product.ean, quantity, unit_price_minor: minor } });
+  }
+  const verified = !!checkSnapshot && result.length > 0 && result.every(({ product }) =>
+    product.shadowCatalogVersion === 1 && typeof product.ean === 'string' && /^[0-9]{1,80}$/.test(product.ean));
+  return { result, total, invalid, verified };
+}
+
+function renderCart() {
+  const { result, total, invalid, verified } = cartLines();
+  const lines = result.map(({ product, limit, priced, line }) => {
+    const id = product.id;
+    const { quantity, unit_price_minor: minor } = line;
+    const name = productDisplayName(product);
+    const title = [name.title, name.details].filter(Boolean).join(' ');
+    const label = safe([name.artist, title].join(' '));
+    const problem = !priced || !limit ? 'Нет в наличии' : quantity > limit ? `Доступно до ${limit} шт.` : '';
+    return `<div class="cart-line local-cart-line" data-offer="${safe(id)}">
+      <div><b>${safe(name.artist)}</b>${title ? `<br><small>${safe(title)}</small>` : ''}
+      ${problem ? `<div class="cart-warning">${problem}</div>` : ''}</div>
+      <strong>${priced ? money(quantity * minor / 100) : '—'}</strong>
+      <div class="local-cart-count">
+        <button type="button" data-step="-1" aria-label="Уменьшить количество ${label}" ${quantity <= 1 ? 'disabled' : ''}>−</button>
+        <span>${quantity}</span>
+        <button type="button" data-step="1" aria-label="Увеличить количество ${label}" ${quantity >= limit || !priced ? 'disabled' : ''}>+</button>
+        <small>${priced ? '× ' + money(minor / 100) : ''}</small>
+      </div>
+      <button type="button" data-remove aria-label="Удалить ${label}">Удалить</button>
+    </div>`;
+  });
+  el('#cart-items').innerHTML = lines.join('') || '<p>Корзина пока пуста.</p>';
+  el('#cart-total').textContent = invalid ? '—' : money(total / 100);
+  const available = window.SoyuzCheckout?.available;
+  el('.checkout-button').disabled = !available || invalid || !verified;
+  el('#cart-orders').hidden = !available;
+  el('#cart-note').textContent = result.length > 100 ? 'В заказе может быть до 100 разных товаров.'
+    : invalid ? 'Проверьте количество, наличие и цены товаров.'
+    : !available || (result.length && !verified) ? 'Онлайн-оплата временно недоступна.'
+    : result.length ? 'Проверим цены и наличие перед оформлением.' : '';
+}
+
+window.addEventListener('storage', event => {
+  if (event.key !== 'soyuz-cart' && event.key !== null) return;
+  state.cart = readCart();
+  el('#cart-count').textContent = state.cart.length;
+  if (el('#cart-dialog').open) renderCart();
+});
+
 el('#cart-button').addEventListener('click', () => {
+  checkSnapshot?.();
   renderCart();
   el('#cart-dialog').showModal();
 });
@@ -832,33 +915,80 @@ el('.notification-home').addEventListener('click', () => {
 el('.cart-dialog .close-button').addEventListener('click', () => el('#cart-dialog').close());
 el('.product-close').addEventListener('click', () => el('#product-dialog').close());
 el('#cart-items').addEventListener('click', event => {
-  const remove = event.target.closest('[data-remove]');
-  if (!remove) return;
-  const index = state.cart.indexOf(remove.dataset.remove);
-  if (index >= 0) state.cart.splice(index, 1);
+  checkSnapshot?.();
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  const row = button.closest('[data-offer]');
+  const product = products.find(item => String(item.id) === row.dataset.offer);
+  if (!product) return;
+  const id = product.id;
+  const count = state.cart.filter(item => item === id).length;
+  if (button.hasAttribute('data-remove')) state.cart = state.cart.filter(item => item !== id);
+  else if (button.dataset.step === '1' && count < cartLimit(product)) state.cart.push(id);
+  else if (button.dataset.step === '-1' && count > 1) state.cart.splice(state.cart.indexOf(id), 1);
+  else return;
+  const position = [...row.parentElement.children].indexOf(row);
   persist();
-  render();
+  el('#cart-count').textContent = state.cart.length;
   renderCart();
+  const nextRow = el('#cart-items').children[position];
+  const next = nextRow?.querySelector(`[data-step="${button.dataset.step}"]:enabled`) || nextRow?.querySelector('button:enabled');
+  (next || el('.cart-dialog .close-button')).focus({ preventScroll: true });
 });
-el('.checkout-button').addEventListener('click', () => toast('Ozon Pay будет подключён после получения токена'));
+el('.checkout-button').addEventListener('click', () => {
+  checkSnapshot?.();
+  const { result, invalid, verified } = cartLines();
+  if (invalid || !verified || !window.SoyuzCheckout?.available) return;
+  const lines = result.map(item => item.line);
+  window.SoyuzCheckout.open(lines, () => {
+    checkSnapshot?.();
+    const latest = cartLines();
+    return latest.verified && !latest.invalid && JSON.stringify(latest.result.map(item => item.line)) === JSON.stringify(lines);
+  });
+});
+el('#cart-orders').addEventListener('click', () => window.SoyuzCheckout?.orders());
 el('#year').textContent = new Date().getFullYear();
+
+function updatePriceRange() {
+  const maxPrice = Math.ceil(products.reduce((max, p) => Math.max(max, p.price || 0), 1000) / 5000) * 5000;
+  const range = el('#price-range');
+  const unrestricted = Number(range.value) === Number(range.max);
+  range.max = maxPrice;
+  if (unrestricted) range.value = maxPrice;
+  state.maxPrice = Number(range.value);
+  el('#price-output').textContent = money(state.maxPrice);
+}
+
+function refreshShadowView() {
+  updatePriceRange();
+  render();
+  if (el('#product-dialog').open) openProduct(products.find(item => item.id === openProductId));
+  if (el('#cart-dialog').open) renderCart();
+}
 
 async function loadProducts() {
   try {
     const [response, overridesResponse] = await Promise.all([
-      fetch('products.json'),
+      fetch('products.json', { cache: 'no-store' }),
       fetch(`admin-overrides.json?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null)
     ]);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const baseProducts = await response.json();
+    const legacyPages = location.hostname.endsWith('.github.io') && !window.SoyuzShadow.marked(baseProducts);
+    const shadow = legacyPages ? undefined : await window.SoyuzShadow.read();
     const overrides = overridesResponse?.ok
       ? await overridesResponse.json()
       : { items: {}, added: [], deleted: [] };
     const deleted = new Set((overrides.deleted || []).map(String));
     const itemOverrides = overrides.items || {};
+    const originals = new WeakMap();
     products = baseProducts
       .filter(product => !deleted.has(String(product.id)))
-      .map(product => ({ ...product, ...(itemOverrides[String(product.id)] || {}) }));
+      .map(product => {
+        const card = { ...product, ...(itemOverrides[String(product.id)] || {}), id: product.id };
+        originals.set(card, product);
+        return card;
+      });
     const positions = new Map(products.map((product, index) => [String(product.id), index]));
     (overrides.added || []).forEach(product => {
       const id = String(product.id || '');
@@ -869,6 +999,7 @@ async function loadProducts() {
         products.push(product);
       }
     });
+    checkSnapshot = window.SoyuzShadow.apply(shadow, baseProducts, products, originals, refreshShadowView);
     products.forEach(product => {
       product.categories = catalogCategories(product);
       product.category = product.categories[0] || '';
@@ -902,13 +1033,10 @@ async function loadProducts() {
     renderArtistList();
     populateLabelFilter();
     featuredProductsById = new Map(products.map(product => [String(product.id), product]));
-    const maxPrice = Math.ceil(Math.max(...products.map(product => product.price), 1000) / 5000) * 5000;
-    el('#price-range').max = maxPrice;
-    el('#price-range').value = maxPrice;
-    state.maxPrice = maxPrice;
-    el('#price-output').textContent = money(maxPrice);
+    updatePriceRange();
     persist();
     render();
+    if (el('#cart-dialog').open) renderCart();
     renderFeaturedCarousel();
   } catch (error) {
     el('#product-grid').innerHTML = '<p class="loading">Не удалось загрузить каталог. Обновите страницу.</p>';

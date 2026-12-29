@@ -1,3 +1,5 @@
+from collections import Counter
+from tempfile import NamedTemporaryFile
 import html
 import json
 import os
@@ -14,13 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "products.json"
 AVITO_REPORT = ROOT / "avito-price-report.json"
-AVITO_XML_PRICES = ROOT / "avito-xml-prices.json"
 API_ROOT = "https://api-seller.ozon.ru"
 CLIENT_ID = os.environ.get("OZON_CLIENT_ID", "")
 API_KEY = os.environ.get("OZON_API_KEY", "")
-AVITO_API_ROOT = "https://api.avito.ru"
-AVITO_CLIENT_ID = os.environ.get("AVITO_CLIENT_ID", "")
-AVITO_CLIENT_SECRET = os.environ.get("AVITO_CLIENT_SECRET", "")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
@@ -105,6 +103,15 @@ def send_waitlist_email(recipient, subject, html_body, text_body):
     raise RuntimeError("Email provider is not configured")
 
 
+def fresh_notification(product):
+    if not product.get("shadowCatalogVersion"):
+        return True
+    try:
+        return timestamp(product["shadowExpiresAt"]) > datetime.now(timezone.utc)
+    except (KeyError, ValueError):
+        return False
+
+
 def notify_waitlist(products_by_offer):
     email_ready = (RESEND_API_KEY and WAITLIST_FROM_EMAIL) or all(
         (MAIL_SMTP_HOST, MAIL_SMTP_USERNAME, MAIL_SMTP_PASSWORD, MAIL_FROM_EMAIL)
@@ -136,7 +143,7 @@ def notify_waitlist(products_by_offer):
     provider = "none"
     for row in rows:
         product = products_by_offer.get(str(row.get("product_id")), {})
-        if not product.get("available") or number(product.get("stock")) <= 0:
+        if not fresh_notification(product) or not product.get("available") or number(product.get("stock")) <= 0:
             continue
         product_title = row.get("product_title") or "Товар из листа ожидания"
         customer_name = row.get("customer_name") or "Здравствуйте"
@@ -172,7 +179,7 @@ def notify_waitlist(products_by_offer):
 
 
 def newsletter_matches(product, scope, artist):
-    if product.get("badge") != "Новинка" or not product.get("available"):
+    if not fresh_notification(product) or product.get("badge") != "Новинка" or not product.get("available"):
         return False
     if scope == "artist":
         return text(product.get("artist")).casefold() == text(artist).casefold()
@@ -310,207 +317,175 @@ def number(value):
         return 0
 
 
-def normalized_listing_text(value, strip_details=False):
-    value = text(value).casefold().replace("ё", "е")
-    if strip_details:
-        value = re.sub(r"\([^)]*\)", " ", value)
-    return re.sub(r"[^a-zа-я0-9]+", " ", value, flags=re.I).strip()
+def exact_ean(value):
+    """Barcode values stay opaque. Never coerce numbers or extract digits from other fields."""
+    return value if type(value) is str and re.fullmatch(r"[0-9]{1,80}", value) else None
 
 
-def product_listing_names(product, strip_details=False):
-    artist = text(product.get("artist"))
-    title = text(product.get("title"))
-    candidates = [f"{artist} {title}", f"{artist}. {title}", title]
-    return {
-        normalized_listing_text(candidate, strip_details=strip_details)
-        for candidate in candidates
-        if normalized_listing_text(candidate, strip_details=strip_details)
-    }
+def product_ean(product):
+    keys = {"штрихкод", "штрихкод (серийный номер / ean)", "ean", "barcode"}
+    candidates = [product.get("ean"), product.get("barcode")]
+    candidates.extend(value for key, value in (product.get("specs") or {}).items()
+                      if key.strip().casefold() in keys)
+    found = {exact_ean(v) for v in candidates if v not in (None, "")}
+    return next(iter(found)) if len(found) == 1 else None
 
 
-def normalized_identifiers(value):
-    raw = text(value).upper()
-    if not raw:
-        return set()
-    identifiers = {raw}
-    identifiers.update(re.findall(r"(?<!\d)\d{8,14}(?!\d)", raw))
-    return {
-        identifier.lstrip("0") or "0"
-        for identifier in identifiers
-        if identifier
-    }
-
-
-def product_identifiers(product):
-    values = [product.get("id")]
-    for name, value in (product.get("specs") or {}).items():
-        lowered = text(name).casefold()
-        if any(needle in lowered for needle in ("артикул", "штрих", "код диска", "ean", "isbn")):
-            values.append(value)
-    identifiers = set()
-    for value in values:
-        identifiers.update(normalized_identifiers(value))
-    return identifiers
-
-
-def load_avito_xml_prices():
-    if not AVITO_XML_PRICES.exists():
-        return []
-    payload = json.loads(AVITO_XML_PRICES.read_text(encoding="utf-8"))
-    listings = []
-    for item in payload.get("prices") or []:
-        price = number(item.get("price"))
-        offer_id = text(item.get("offerId"))
-        if not offer_id or price <= 0:
-            continue
-        listings.append({
-            "id": text(item.get("avitoId")) or offer_id,
-            "offer_id": offer_id,
-            "title": text(item.get("title")),
-            "price": price,
-        })
-    return listings
-
-
-def avito_access_token():
-    payload = urllib.parse.urlencode({
-        "grant_type": "client_credentials",
-        "client_id": AVITO_CLIENT_ID,
-        "client_secret": AVITO_CLIENT_SECRET,
-    }).encode("utf-8")
-    request = urllib.request.Request(
-        AVITO_API_ROOT + "/token",
-        data=payload,
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            result = json.load(response)
-    except urllib.error.HTTPError as error:
-        body = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Avito token: HTTP {error.code}: {body[:1000]}") from error
-    token = text(result.get("access_token"))
-    if not token:
-        raise RuntimeError("Avito token: access_token is missing")
-    return token
-
-
-def avito_items(access_token):
-    items = []
-    page = 1
-    per_page = 100
-    headers = {"Authorization": f"Bearer {access_token}"}
-    while True:
-        query = urllib.parse.urlencode({"page": page, "per_page": per_page})
-        result = json_request(
-            f"{AVITO_API_ROOT}/core/v1/items?{query}",
-            headers=headers,
-        ) or {}
-        batch = result.get("resources") or result.get("items") or []
-        items.extend(
-            item for item in batch
-            if text(item.get("status")).casefold() in ("", "active")
-        )
-        meta = result.get("meta") or {}
-        pages = number(meta.get("pages") or meta.get("page_count"))
-        if not batch or len(batch) < per_page or (pages and page >= pages):
-            break
-        page += 1
-    return items
-
-
-def apply_avito_prices(products, listings):
-    full_names = {}
-    base_names = {}
-    for index, product in enumerate(products):
-        for name in product_listing_names(product):
-            full_names.setdefault(name, []).append(index)
-        for name in product_listing_names(product, strip_details=True):
-            base_names.setdefault(name, []).append(index)
-
-    listing_full_names = {}
-    listing_base_names = {}
-    listings_by_offer_identifier = {}
-    for listing in listings:
-        full = normalized_listing_text(listing.get("title"))
-        base = normalized_listing_text(listing.get("title"), strip_details=True)
-        if full:
-            listing_full_names.setdefault(full, []).append(listing)
-        if base:
-            listing_base_names.setdefault(base, []).append(listing)
-        for identifier in normalized_identifiers(listing.get("offer_id")):
-            listings_by_offer_identifier.setdefault(identifier, []).append(listing)
-
-    matched = 0
+def by_barcode(products):
+    """None at an existing key means the mapping is ambiguous."""
+    result = {}
     for product in products:
-        ozon_price = number(product.get("price"))
-        product["ozonPrice"] = ozon_price
-        product["priceSource"] = "ozon"
-        for key in ("avitoPrice", "_avitoItemId", "_avitoUpdatedAt"):
-            product.pop(key, None)
-
-        candidates = []
-        for identifier in product_identifiers(product):
-            matches = listings_by_offer_identifier.get(identifier, [])
-            if len(matches) == 1:
-                candidates = matches
-                break
-        specs = product.get("specs") or {}
-        explicit = text(
-            product.get("avitoId")
-            or specs.get("Avito ID")
-            or specs.get("ID Avito")
-            or specs.get("ID объявления Avito")
-        )
-        if explicit and not candidates:
-            candidates = [listing for listing in listings if text(listing.get("id")) == explicit]
-        if not candidates:
-            for name in product_listing_names(product):
-                if len(full_names.get(name, [])) == 1 and len(listing_full_names.get(name, [])) == 1:
-                    candidates = listing_full_names[name]
-                    break
-        if not candidates:
-            for name in product_listing_names(product, strip_details=True):
-                if len(base_names.get(name, [])) == 1 and len(listing_base_names.get(name, [])) == 1:
-                    candidates = listing_base_names[name]
-                    break
-        if len(candidates) != 1:
-            continue
-        listing = candidates[0]
-        avito_price = number(listing.get("price"))
-        if avito_price <= 0:
-            continue
-        product["price"] = avito_price
-        product["avitoPrice"] = avito_price
-        product["priceSource"] = "avito"
-        product["_avitoItemId"] = text(listing.get("id"))
-        product["_avitoUpdatedAt"] = datetime.now(timezone.utc).isoformat()
-        matched += 1
-    return matched
+        code = product_ean(product)
+        if code:
+            result[code] = None if code in result else product
+    return result
 
 
-def write_avito_report(products, status, listings_count=0, error=""):
-    unmatched = [
-        {
-            "id": text(product.get("id")),
-            "artist": text(product.get("artist")),
-            "title": text(product.get("title")),
-            "ozonPrice": number(product.get("ozonPrice") or product.get("price")),
-            "available": product.get("available") is not False,
+def same_edition(product, item):
+    # Only call after the unique, exact barcode lookup.
+    return (product.get("id") == item["offer_id"]
+            and all(not product.get(k) or str(product[k]) == str(item.get(v))
+                    for k, v in (("sku", "sku"), ("ozonProductId", "product_id"))))
+
+
+def require_catalog(ok):
+    if not ok:
+        raise ValueError("Invalid or incomplete Shadow projection; previous catalog retained")
+
+
+def timestamp(value):
+    require_catalog(type(value) is str)
+    stamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require_catalog(stamp.tzinfo is not None)
+    return stamp
+
+
+def unique_object(pairs):
+    data = dict(pairs)
+    require_catalog(len(data) == len(pairs))
+    return data
+
+
+def shadow_products(products, source, now=None):
+    """Validate a complete Shadow publication before replacing a single catalog row."""
+    now = now or datetime.now(timezone.utc)
+    payload = json.loads(source.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    rows = payload["items"]
+    require_catalog(type(payload["version"]) is int and payload["version"] == 1
+                    and payload["complete"] is True and payload["currency"] == "RUB"
+                    and payload["price_source"] == "avito"
+                    and type(payload["ozon_snapshot_id"]) is str and payload["ozon_snapshot_id"]
+                    and type(rows) is list and type(payload["items_count"]) is int
+                    and len(rows) == payload["items_count"] > 0)
+    generated = timestamp(payload["generated_at"])
+    expires = timestamp(payload["expires_at"])
+    require_catalog(0 < (expires - generated).total_seconds() <= 180
+                    and (generated - now).total_seconds() <= 30 and expires > now)
+    marked = [p for p in products if p.get("shadowCatalogVersion")]
+    require_catalog(all(generated >= timestamp(p["shadowGeneratedAt"]) for p in marked))
+    avito_id = payload["avito_snapshot_id"]
+    require_catalog(avito_id is None or (type(avito_id) is str and avito_id.strip()))
+    old = by_barcode(products)
+    codes = Counter(exact_ean(row["ean"]) for row in rows)
+    offers = set()
+    result = []
+    for row in rows:
+        offer, code, minor, qty = row["offer_id"], row["ean"], row["price_minor"], row["available"]
+        require_catalog(type(offer) is str and offer and offer == offer.strip() and offer.isprintable()
+                        and offer not in offers and (code is None or exact_ean(code))
+                        and type(row["active"]) is bool and type(qty) is int and 0 <= qty < 2**31
+                        and (minor is None or type(minor) is int and 0 <= minor <= 10**9)
+                        and (row["title"] is None or type(row["title"]) is str)
+                        and type(row["images"]) is list)
+        offers.add(offer)
+        for key in ("sku", "product_id"):
+            require_catalog(row[key] is None or type(row[key]) is str)
+        eligible = code is not None and codes[code] == 1
+        previous = old.get(code) if eligible else None
+        changed = eligible and code in old and (not previous or not same_edition(previous, row))
+        blocked = bool(changed or previous and previous.get("shadowBindingConflict"))
+        if changed or not previous:
+            previous = {}
+        # Keep a changed mapping blocked across subsequent identical snapshots.
+        # The formula is evaluated once by the private Shadow exporter. No Ozon
+        # price/discount crosses this boundary. Check the producer's price group.
+        price_source = row.get("price_source")
+        verified_price = (price_source == "avito" or
+                          (price_source == "formula" and code and 4 <= len(code) <= 40
+                           and not code.startswith(("46", "2000")) and minor and minor % 1000 == 0))
+        minor = minor if eligible and not blocked and avito_id and verified_price and minor else None
+        available = 0
+        if (qty and minor and row["active"] and text(row["title"]) and row["observed_at"]
+                and not previous.get("hidden")):
+            if -30 <= (now - timestamp(row["observed_at"])).total_seconds() <= 300:
+                available = qty
+        name = text(row["title"])
+        artist, title = split_name(name, previous.get("artist", ""))
+        specs = dict(previous.get("specs") or {})
+        if code:
+            specs["Штрихкод"] = code
+        categories = categories_for(name, specs, previous)
+        category = categories[0] if categories else ""
+        media = [row["image"], *row["images"]]
+        require_catalog(all(v is None or type(v) is str and v.startswith("https://") for v in media))
+        images = list(dict.fromkeys(v for v in media if v)) or previous.get("images") or []
+        price = minor / 100 if minor else 0
+        product = {
+            **previous, "source": "shadow", "id": offer, "ean": code, "sku": row["sku"],
+            "ozonProductId": row["product_id"], "artist": artist, "title": title or previous.get("title") or name or offer,
+            "category": category, "categories": categories, "format": previous.get("format") or format_for(category, specs, name),
+            "image": images[0] if images else previous.get("image", ""),
+            "image2": images[1] if len(images) > 1 else "", "images": images, "specs": specs,
+            "year": previous.get("year", 0), "description": previous.get("description", ""),
+            "publishedAt": previous.get("publishedAt", ""), "badge": previous.get("badge", ""),
+            "oldPrice": 0, "price": price, "priceSource": price_source if minor else "missing",
+            "stock": available, "available": available > 0,
+            "shadowCatalogVersion": 1, "shadowBindingConflict": blocked,
+            "shadowGeneratedAt": payload["generated_at"],
+            "shadowExpiresAt": payload["expires_at"],
         }
-        for product in products
-        if product.get("priceSource") != "avito"
+        for key in ("ozonPrice", "avitoPrice", "_avitoItemId", "_avitoUpdatedAt", "_ozonUpdatedAt"):
+            product.pop(key, None)
+        result.append(product)
+    # First cutover requires a complete price source with at least one match.
+    # Later outages cannot silently reactivate the old price or stock source.
+    require_catalog(marked or any(p["price"] for p in result))
+    return result
+
+
+def load_projection(products, path):
+    snapshot = path.parent / "data" / "shadow-catalog-v1.json"
+    if snapshot.exists():
+        return shadow_products(products, snapshot)
+    if any(p.get("shadowCatalogVersion") for p in products):
+        raise ValueError("Shadow catalog is active but its projection is missing")
+    return None
+
+
+def save_products(products, path):
+    products.sort(key=lambda product: product.get("publishedAt") or "", reverse=True)
+    data = json.dumps(products, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        f.write(data)
+    tmp = Path(f.name)
+    try:
+        tmp.chmod(0o644)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def write_avito_report(products):
+    sources = Counter(p["priceSource"] for p in products)
+    unmatched = [
+        {key: p[key] for key in ("id", "ean", "artist", "title", "available")}
+        for p in products if p["priceSource"] == "missing"
     ]
-    matched = sum(product.get("priceSource") == "avito" for product in products)
     report = {
-        "updatedAt": datetime.now(timezone.utc).isoformat(),
-        "status": status,
-        "listings": listings_count,
-        "matched": matched,
-        "unmatchedCount": len(unmatched),
-        "error": text(error),
-        "unmatched": unmatched,
+        "updatedAt": products[0]["shadowGeneratedAt"],
+        "status": "shadow", "total": len(products),
+        "matched": sources["avito"], "calculated": sources["formula"],
+        "unmatchedCount": len(unmatched), "error": "", "unmatched": unmatched,
     }
     AVITO_REPORT.write_text(
         json.dumps(report, ensure_ascii=False, separators=(",", ":")),
@@ -750,12 +725,16 @@ def stock_map():
         items = result.get("items") or []
         for item in items:
             offer_id = text(item.get("offer_id"))
-            quantity = sum(
-                max(number(stock.get("present")) - number(stock.get("reserved")), 0)
-                for stock in item.get("stocks") or []
-            )
-            if offer_id:
-                stocks[offer_id] = quantity
+            if not offer_id:
+                continue
+            rows = item.get("stocks")
+            # Missing fields and duplicate offers are not a confirmed zero.
+            if (offer_id in stocks or not isinstance(rows, list) or not rows
+                    or any(not isinstance(row, dict) or not re.fullmatch(r"[0-9]+", str(row.get(key)))
+                           for row in rows for key in ("present", "reserved"))):
+                stocks[offer_id] = None
+                continue
+            stocks[offer_id] = sum(max(int(row["present"]) - int(row["reserved"]), 0) for row in rows)
         next_cursor = text(result.get("cursor"))
         if not items or not next_cursor or next_cursor == cursor:
             break
@@ -793,8 +772,6 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
     images = [url for url in images if url]
     published_at, badge = publication_badge(info.get("created_at") or existing.get("publishedAt", ""))
     description = fresh_description or clean_html(info.get("description") or attributes.get("description")) or existing.get("description", "")
-    price = number(info.get("price")) or existing.get("price", 0)
-    old_price = number(info.get("old_price")) or existing.get("oldPrice", 0)
     year_value = find_spec(specs, "год издания", "год выпуска", "год выхода")
     year_match = re.search(r"(?:19|20)\d{2}", year_value)
     return {
@@ -804,8 +781,8 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
         "categories": categories,
         "artist": artist or existing.get("artist", "Союз Мьюзик"),
         "title": title or existing.get("title", name),
-        "price": price,
-        "oldPrice": old_price,
+        "price": existing.get("price", 0),
+        "oldPrice": existing.get("oldPrice", 0),
         "available": stock > 0,
         "stock": stock,
         "year": int(year_match.group()) if year_match else existing.get("year", 0),
@@ -825,81 +802,68 @@ def upsert_product(existing, offer_id, info, attributes, stock, fresh_descriptio
     }
 
 
+def before_cutover(products):
+    """Existing Seller refresh only. Preserve current prices until Shadow is ready."""
+    known = by_barcode(products)
+    used = {p["id"] for p in products}
+    ids = all_product_ids()
+    info, attributes, stocks = product_info(ids), product_attributes(ids), stock_map()
+
+    def barcode(item):
+        values = item.get("barcodes")
+        return exact_ean(values[0]) if isinstance(values, list) and len(values) == 1 else None
+
+    counts = Counter(barcode(item) for item in info.values())
+    for offer, item in info.items():
+        code = barcode(item)
+        if not code or counts[code] != 1:
+            continue
+        old = known.get(code)
+        if code in known:
+            if not old or not same_edition(old, {"offer_id": offer, "sku": item.get("sku"),
+                                               "product_id": item.get("id") or item.get("product_id")}):
+                continue
+        elif offer in used:
+            continue
+        quantity = stocks.get(offer)
+        if type(quantity) is not int or quantity < 0:
+            continue
+        if old and (type(old.get("price")) not in (int, float) or not old["price"] > 0):
+            continue
+        attrs = attributes.get(offer, {})
+        if ((attrs.get("barcodes") and barcode(attrs) != code)
+                or product_ean({"ean": code, "specs": attribute_map(attrs)}) != code):
+            continue
+        previous = old or {}
+        changed = text(previous.get("_ozonUpdatedAt")) != text(item.get("updated_at"))
+        detail = product_description(offer) if not old or (previous.get("_ozonUpdatedAt") and changed) else ""
+        updated = upsert_product(previous, offer, item, attrs, quantity, detail)
+        updated["ean"] = code
+        updated["specs"] = {**(previous.get("specs") or {}), **(updated["specs"] or {}), "Штрихкод": code}
+        if old is not None:
+            old.update(updated)
+        else:
+            updated.update(price=0, stock=0, available=False, priceSource="missing")
+            products.append(updated)
+    return products
+
+
 def main():
-    if not CLIENT_ID or not API_KEY:
-        print("Ozon API is not configured: add OZON_CLIENT_ID and OZON_API_KEY secrets")
-        return
-
     products = json.loads(CATALOG.read_text(encoding="utf-8"))
-    by_offer = {text(product.get("id")): product for product in products if text(product.get("id"))}
-    product_ids = all_product_ids()
-    info = product_info(product_ids)
-    attributes = product_attributes(product_ids)
-    stocks = stock_map()
-
-    added = 0
-    changed = 0
-    for offer_id, item in info.items():
-        existing = by_offer.get(offer_id, {})
-        api_updated_at = text(item.get("updated_at"))
-        previous_updated_at = text(existing.get("_ozonUpdatedAt"))
-        needs_description = not existing or (previous_updated_at and api_updated_at and previous_updated_at != api_updated_at)
-        description = product_description(offer_id) if needs_description else ""
-        updated = upsert_product(
-            existing,
-            offer_id,
-            item,
-            attributes.get(offer_id, {}),
-            stocks.get(offer_id, 0),
-            description,
-        )
-        if not existing:
-            added += 1
-        elif updated != existing:
-            changed += 1
-        by_offer[offer_id] = updated
-
-    products = list(by_offer.values())
-    avito_matched = 0
-    avito_status = "not_configured"
-    avito_listings_count = 0
-    avito_error = ""
-    xml_listings = load_avito_xml_prices()
-    if xml_listings:
-        avito_listings_count = len(xml_listings)
-        avito_matched = apply_avito_prices(products, xml_listings)
-        avito_status = "xml"
-        print(f"Avito XML prices: {avito_matched} matched from {len(xml_listings)} entries")
-    elif AVITO_CLIENT_ID and AVITO_CLIENT_SECRET:
-        try:
-            listings = avito_items(avito_access_token())
-            avito_listings_count = len(listings)
-            avito_matched = apply_avito_prices(products, listings)
-            avito_status = "success"
-            print(f"Avito prices: {avito_matched} matched from {len(listings)} active listings")
-        except Exception as error:
-            # Avito is an optional price source. Ozon prices remain the safe fallback.
-            apply_avito_prices(products, [])
-            avito_status = "error"
-            avito_error = text(error)
-            print(f"Avito prices skipped; Ozon fallback is active: {error}")
+    projected = load_projection(products, CATALOG)
+    if projected is None:
+        if not CLIENT_ID or not API_KEY:
+            print("No validated Shadow publication or existing Seller credentials. Catalog retained.")
+            return
+        products = before_cutover(products)
     else:
-        apply_avito_prices(products, [])
-        print("Avito prices are not configured; Ozon fallback is active")
-    write_avito_report(products, avito_status, avito_listings_count, avito_error)
-    by_offer = {text(product.get("id")): product for product in products if text(product.get("id"))}
-    products.sort(key=lambda product: product.get("publishedAt", ""), reverse=True)
-    CATALOG.write_text(
-        json.dumps(products, ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8",
-    )
+        products = projected
+        write_avito_report(products)
+    save_products(products, CATALOG)
+    by_offer = {p["id"]: p for p in products}
     notify_waitlist(by_offer)
     notify_newsletter(by_offer)
-    print(
-        f"Ozon sync: {len(info)} API products, {added} added, {changed} changed, "
-        f"{len(products)} total, {avito_matched} Avito prices at "
-        f"{datetime.now(timezone.utc).isoformat()}"
-    )
+    print(f"Catalog: {len(products)} items, {sum(bool(p.get('available')) for p in products)} available")
 
 
 if __name__ == "__main__":

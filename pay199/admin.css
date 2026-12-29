@@ -1,0 +1,21 @@
+#view-pay { overflow-wrap: anywhere; min-width: 0; }
+#view-pay .pay-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 12px; }
+#view-pay .pay-fields label { min-width: 0; }
+#view-pay .security-card h3 { margin-top: 0; }
+#view-pay .pay-order { border-top: 1px solid var(--line); padding: 8px 0; }
+#view-pay summary { cursor: pointer; display: grid; grid-template-columns: 1rem 2fr 1.5fr 1fr; gap: 4px 12px; align-items: baseline; padding: 10px 0; }
+#view-pay summary::before { content: '▸'; color: var(--gold); }
+#view-pay details[open] summary::before { content: '▾'; }
+#view-pay summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+#view-pay summary .muted { grid-column: 2 / -1; font-size: 13px; }
+#view-pay .pay-line { padding: 12px 0; border-top: 1px solid var(--line); }
+#view-pay .pay-line label { width: 9rem; margin: 0; }
+#view-pay .pay-line > div { flex: 1 1 15rem; min-width: 0; }
+#view-pay .pay-line button { margin: 0; }
+@media (min-width:701px) {
+  #panel > aside:has([data-view="pay-orders"]:not([hidden])) { max-height: calc(100dvh - 100px); overflow-y: auto; }
+}
+@media (max-width:900px) {
+  #view-pay summary { grid-template-columns: 1rem 1fr; }
+  #view-pay summary > * { grid-column: 2; }
+}

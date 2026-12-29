@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f6f3ed" id="theme-color">
-  <meta name="description" content="Союз Мьюзик — винил, CD, кассеты и книги с оплатой и доставкой через Ozon.">
+  <meta name="description" content="Союз Мьюзик — винил, CD, кассеты и книги.">
   <title>Союз Мьюзик — музыка, которую хочется держать в руках</title>
   <link rel="icon" type="image/png" sizes="600x600" href="logo.png?v=31">
   <link rel="apple-touch-icon" href="logo.png?v=31">
@@ -19,10 +19,13 @@
   <link rel="preload" as="image" type="image/webp" href="hero-new-shelf.webp?v=43" media="(min-width: 901px)" fetchpriority="high">
   <link rel="stylesheet" href="styles.css?v=52">
   <link rel="stylesheet" href="editorial.css?v=21">
+  <link rel="stylesheet" href="checkout.css?v=1">
   <script src="auth-config.js?v=31"></script>
   <script src="auth.js?v=47" defer></script>
   <script src="external-browser.js?v=31" defer></script>
-  <script src="app.js?v=52" defer></script>
+  <script src="checkout.js?v=1" defer></script>
+  <script src="shadow-catalog.js?v=1" defer></script>
+  <script src="app.js?v=53" defer></script>
   <script src="editorial.js?v=7" defer></script>
 </head>
 <body>
@@ -284,15 +287,16 @@
     <button class="account-home-button notification-home" type="button">← На главную</button>
   </dialog>
 
-  <dialog class="cart-dialog" id="cart-dialog">
+  <dialog class="cart-dialog" id="cart-dialog" aria-labelledby="cart-title">
     <div class="dialog-head">
-      <div><p class="eyebrow">Ваш заказ</p><h2>Корзина</h2></div>
+      <div><p class="eyebrow">Ваш заказ</p><h2 id="cart-title">Корзина</h2></div>
       <button class="close-button" type="button" aria-label="Закрыть корзину">×</button>
     </div>
     <div id="cart-items"></div>
-    <div class="cart-total"><span>Итого</span><strong id="cart-total">0 ₽</strong></div>
-    <button class="primary-button checkout-button" type="button">Перейти к оплате Ozon Pay</button>
-    <p class="dialog-note">В демо-версии платёжный токен ещё не подключён.</p>
+    <div class="cart-total" aria-live="polite"><span>Товары</span><strong id="cart-total">0 ₽</strong></div>
+    <button class="primary-button checkout-button" type="button" disabled>Оформить заказ</button>
+    <p class="dialog-note" id="cart-note" role="status">Онлайн-оплата временно недоступна.</p>
+    <button class="pay-secondary" type="button" id="cart-orders" hidden>Мои заказы</button>
   </dialog>
 
   <dialog class="product-dialog" id="product-dialog">

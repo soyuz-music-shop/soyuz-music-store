@@ -217,11 +217,39 @@ function render() {
   renderAvitoReport();
 }
 
+function catalogPriceReport(products, saved) {
+  // Excel enrichment can update products.json before the report file is refreshed.
+  if (!products.length || !products.every(p => p.shadowCatalogVersion === 1)) return saved;
+  const unmatched = products.filter(p => p.priceSource !== 'avito' && p.priceSource !== 'formula');
+  return {
+    status: 'shadow', updatedAt: products[0].shadowGeneratedAt, total: products.length,
+    matched: products.filter(p => p.priceSource === 'avito').length,
+    calculated: products.filter(p => p.priceSource === 'formula').length,
+    unmatchedCount: unmatched.length, unmatched
+  };
+}
+
+function showPriceSource(shadow) {
+  for (const selector of ['.api-card', '.xml-card']) {
+    el(selector).style.display = shadow ? 'none' : '';
+  }
+  for (const [selector, label] of [
+    ['.admin-intro h1 + p', 'Редактируйте описания и фотографии. Цены и остатки поступают из Shadow.'],
+    ['#sync-title + p', 'Товары Ozon сопоставляются с Авито по полному штрихкоду. Для импортных изданий без цены Авито применяется расчёт Shadow. Позиции без подтверждённой цены недоступны для заказа.'],
+    ['#avito-report-title', 'Позиции без цены в Shadow']
+  ]) {
+    const node = el(selector);
+    node.dataset.legacyText ??= node.textContent;
+    node.textContent = shadow ? label : node.dataset.legacyText;
+  }
+  el('#avito-report-search').placeholder = shadow ? 'Штрихкод, артикул, артист или название' : 'Артист, название или артикул';
+}
+
 function filteredAvitoUnmatched() {
   const query = normalize(el('#avito-report-search').value);
   const rows = avitoReport?.unmatched || [];
   if (!query) return rows;
-  return rows.filter(row => normalize(`${row.id} ${row.artist} ${row.title}`).includes(query));
+  return rows.filter(row => normalize(`${row.ean || ''} ${row.id} ${row.artist} ${row.title}`).includes(query));
 }
 
 function renderAvitoReport() {
@@ -237,7 +265,10 @@ function renderAvitoReport() {
   const updated = avitoReport.updatedAt
     ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(avitoReport.updatedAt))
     : '—';
-  const statusText = avitoReport.status === 'success'
+  const shadow = avitoReport.status === 'shadow';
+  const statusText = shadow
+    ? `Всего карточек Ozon — ${avitoReport.total}. Цен Авито — ${avitoReport.matched}. По формуле Shadow — ${avitoReport.calculated}. Без цены — ${avitoReport.unmatchedCount}.`
+    : avitoReport.status === 'success'
     ? `Найдено цен: ${avitoReport.matched || 0}. Не найдено: ${avitoReport.unmatchedCount || 0}. Объявлений Avito: ${avitoReport.listings || 0}.`
     : avitoReport.status === 'xml'
       ? `Цены из XML: найдено ${avitoReport.matched || 0}, не найдено ${avitoReport.unmatchedCount || 0}. Позиций в XML: ${avitoReport.listings || 0}.`
@@ -247,7 +278,7 @@ function renderAvitoReport() {
   const rows = filteredAvitoUnmatched();
   summary.textContent = `${statusText} Последняя проверка: ${updated}.`;
   list.innerHTML = rows.length
-    ? rows.slice(0, avitoReportVisibleCount).map(row => `<article class="avito-unmatched-row"><strong>${safe(row.id)}</strong><span>${safe([row.artist, row.title].filter(Boolean).join(' — '))}</span><b>${money(row.ozonPrice)}</b></article>`).join('')
+    ? rows.slice(0, avitoReportVisibleCount).map(row => `<article class="avito-unmatched-row"><strong>${safe(shadow && row.ean ? row.ean : row.id)}</strong><span>${safe([row.artist, row.title].filter(Boolean).join(' — '))}</span><b>${shadow ? 'Нет в наличии' : money(row.ozonPrice)}</b></article>`).join('')
     : '<p class="empty-list">По этому запросу позиций нет.</p>';
   more.hidden = avitoReportVisibleCount >= rows.length;
 }
@@ -269,7 +300,8 @@ async function loadData() {
     overrides.added ||= [];
     overrides.deleted ||= [];
     siteContent = siteContentResponse.ok ? await siteContentResponse.json() : defaultSiteContent();
-    avitoReport = avitoReportResponse.ok ? await avitoReportResponse.json() : null;
+    avitoReport = catalogPriceReport(baseProducts, avitoReportResponse.ok ? await avitoReportResponse.json() : null);
+    showPriceSource(avitoReport?.status === 'shadow');
     avitoReportVisibleCount = 200;
     fillAboutEditor();
     fillFeaturedEditor();
