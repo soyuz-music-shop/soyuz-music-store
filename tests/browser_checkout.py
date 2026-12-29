@@ -204,6 +204,121 @@ class CheckoutUI(unittest.TestCase):
         self.assertEqual(self.api_attempts, [])
         self.assertEqual(len(self.ctx.pages), 1)
 
+    def test_pages_archives_are_not_sellable_even_with_saved_stock(self):
+        self.products = [
+            dict(PRODUCTS[0], ean='00123', ozonArchive='auto'),
+            dict(PRODUCTS[1], ean='00456', ozonArchive='manual'),
+            dict(PRODUCTS[2], ean='00789', ozonArchive='archived', available=True, stock=5),
+            dict(PRODUCTS[1], id='live', ean='123')
+        ]
+        self.overrides = {'items': {'LP-001': {'available': True, 'stock': 10, 'ozonArchive': None}}}
+        self.demo_cart()
+        expect(self.page.locator('#cart-items [data-offer="live"]')).to_have_count(1)
+        expect(self.page.locator('[data-buy]')).to_have_count(1)
+        self.assert_demo_isolated()
+        self.page.goto(PAGES + PROJECT)
+        expect(self.page.locator('[data-buy="live"]')).to_have_count(1)
+        expect(self.page.locator('[data-buy]')).to_have_count(1)
+        self.page.evaluate("localStorage.setItem('soyuz-cart', JSON.stringify(['LP-001','CD-002']))")
+        self.page.reload()
+        self.page.locator('[data-buy="live"]').wait_for()
+        self.page.locator('#cart-button').click()
+        expect(self.page.locator('#cart-items .cart-warning')).to_have_count(2)
+        expect(self.page.locator('.checkout-button')).to_be_disabled()
+
+    def test_demo_barcode_cassette_id_is_not_evidence(self):
+        code = '4610297811096'
+        cassette = dict(PRODUCTS[2], id=code, stock=1, available=True, source='ozon-api', specs={})
+        for supplied in (False, True):
+            with self.subTest(supplied=supplied):
+                self.products = [dict(cassette, ean=code, specs={'Штрихкод': code}) if supplied else cassette]
+                self.demo_cart()
+                cart = self.page.locator('#cart-items').inner_text()
+                self.page.locator('.checkout-button').click()
+                expect(self.dialog).to_be_visible()
+                payment = self.dialog.inner_text()
+                if supplied:
+                    self.assertIn(code, cart)
+                    self.assertIn(code, payment)
+                    self.assertNotIn('Штрихкод не указан', payment)
+                else:
+                    self.assertNotIn(code, cart)
+                    self.assertNotIn(code, payment)
+                    self.assertIn('Штрихкод не указан', payment)
+                self.assert_demo_isolated()
+
+    def test_demo_barcode_ambiguous_or_numeric(self):
+        code, other = '4610297811096', LINE['ean']
+        cases = {
+            'duplicate across cards': [dict(PRODUCTS[0], ean=code), dict(PRODUCTS[1], specs={'Штрихкод': code})],
+            'duplicate reversed': [dict(PRODUCTS[1], specs={'Штрихкод': code}), dict(PRODUCTS[0], ean=code)],
+            'conflicting specs': [dict(PRODUCTS[0], ean=code, specs={'Штрихкод': other})],
+            'conflicting barcodes': [dict(PRODUCTS[0], ean=code, barcodes=[code, other])],
+            'numeric ean': [dict(PRODUCTS[0], ean=int(code))],
+            'numeric specs': [dict(PRODUCTS[0], specs={'Штрихкод': int(code)})],
+            'numeric barcodes': [dict(PRODUCTS[0], barcodes=[int(code)])],
+            'mixed ean and specs': [dict(PRODUCTS[0], ean=code, specs={'Штрихкод': int(code)})],
+            'mixed ean and barcodes': [dict(PRODUCTS[0], ean=code, barcodes=[int(code)])]
+        }
+        for name, products in cases.items():
+            with self.subTest(case=name):
+                self.products = products
+                self.demo_cart()
+                self.page.locator('.checkout-button').click()
+                expect(self.dialog).to_be_visible()
+                payment = self.dialog.inner_text()
+                self.assertIn('Штрихкод не указан', payment)
+                self.assertNotIn(code, payment)
+                self.assertNotIn(other, payment)
+                self.assert_demo_isolated()
+
+    def test_demo_barcode_specs_preserve_leading_zeros(self):
+        code = LINE['ean']
+        self.products = [dict(PRODUCTS[0], specs={'Штрихкод': code})]
+        for override in (None, {'items': {'LP-001': {'specs': {}}}}):
+            with self.subTest(override=override):
+                self.overrides = override
+                self.demo_cart()
+                self.assertIn(code, self.page.locator('#cart-items').inner_text())
+                self.page.locator('.checkout-button').click()
+                expect(self.dialog).to_be_visible()
+                self.assertIn(code, self.dialog.inner_text())
+                self.assertNotIn('Штрихкод не указан', self.dialog.inner_text())
+                self.assert_demo_isolated()
+
+    def test_demo_barcode_mixed_basket(self):
+        first, second = LINE['ean'], '0000000000005'
+        self.products = [dict(PRODUCTS[0], ean=first), dict(PRODUCTS[1], specs={'Штрихкод': second}),
+                         dict(PRODUCTS[2], stock=1, available=True)]
+        self.demo_cart()
+        self.page.locator('#cart-dialog .close-button').click()
+        for offer in ('CD-002', 'MC-003'):
+            self.page.locator(f'[data-buy="{offer}"]').first.click()
+        self.page.locator('#cart-button').click()
+        expect(self.page.locator('#cart-count')).to_have_text('3')
+        warning = 'Штрихкод не указан'
+        cart = self.page.locator('#cart-items')
+        self.assertIn(first, cart.locator('[data-offer="LP-001"]').inner_text())
+        self.assertIn(second, cart.locator('[data-offer="CD-002"]').inner_text())
+        self.assertIn(warning, cart.locator('[data-offer="MC-003"]').inner_text())
+        self.assertEqual(cart.inner_text().count(warning), 1)
+        self.page.locator('.checkout-button').click()
+        expect(self.dialog).to_be_visible()
+        rows = self.dialog.locator('.pay-items .pay-row')
+        expect(rows).to_have_count(3)
+        self.assertIn(warning, self.dialog.inner_text())
+        for title, expected, unexpected in (('Пластинка', first, second), ('Диск', second, first)):
+            text = rows.filter(has_text=title).inner_text()
+            self.assertIn(expected, text)
+            self.assertNotIn(unexpected, text)
+            self.assertNotIn(warning, text)
+        problem = rows.filter(has_text='Кассета').inner_text()
+        self.assertIn(warning, problem)
+        self.assertNotIn(first, problem)
+        self.assertNotIn(second, problem)
+        self.demo_step('В корзину')
+        self.assert_demo_isolated()
+
     def test_demo_pickup_decline_retry_refund_isolated(self):
         self.page.goto(PAGES + PROJECT)
         self.page.locator('[data-buy="CD-002"]').click()

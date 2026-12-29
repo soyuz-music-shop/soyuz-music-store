@@ -136,6 +136,7 @@ document.addEventListener('visibilitychange', () => {
 let products = [];
 let checkSnapshot;
 const checkoutDemo = document.documentElement.hasAttribute('data-checkout-demo');
+let demoBarcodes;
 let artistNames = [];
 let waitlistRows = [];
 
@@ -850,7 +851,8 @@ function cartLines() {
     const priced = Number.isSafeInteger(minor) && minor > 0 && minor <= 1000000000 && minor / 100 === Number(product.price);
     if (!priced || quantity > limit) invalid = true;
     if (priced) total += minor * quantity;
-    result.push({ product, limit, priced, line: { ean: product.ean, quantity, unit_price_minor: minor } });
+    const ean = checkoutDemo ? demoBarcodes?.get(product) : product.ean;
+    result.push({ product, limit, priced, line: { ean, quantity, unit_price_minor: minor } });
   }
   const verified = !!checkSnapshot && result.length > 0 && result.every(({ product }) =>
     product.shadowCatalogVersion === 1 && typeof product.ean === 'string' && /^[0-9]{1,80}$/.test(product.ean));
@@ -865,9 +867,11 @@ function renderCart() {
     const name = productDisplayName(product);
     const title = [name.title, name.details].filter(Boolean).join(' ');
     const label = safe([name.artist, title].join(' '));
+    const barcode = checkoutDemo ? '<br><small>' + (line.ean ? 'Штрихкод ' + safe(line.ean)
+      : 'Штрихкод не указан или неоднозначен') + '</small>' : '';
     const problem = !priced || !limit ? 'Нет в наличии' : quantity > limit ? `Доступно до ${limit} шт.` : '';
     return `<div class="cart-line local-cart-line" data-offer="${safe(id)}">
-      <div><b>${safe(name.artist)}</b>${title ? `<br><small>${safe(title)}</small>` : ''}
+      <div><b>${safe(name.artist)}</b>${title ? `<br><small>${safe(title)}</small>` : ''}${barcode}
       ${problem ? `<div class="cart-warning">${problem}</div>` : ''}</div>
       <strong>${priced ? money(quantity * minor / 100) : '—'}</strong>
       <div class="local-cart-count">
@@ -979,8 +983,7 @@ el('.checkout-button').addEventListener('click', () => {
   const { result, invalid, verified } = cartLines();
   if (checkoutDemo) {
     if (result.length && !invalid) window.SoyuzCheckout?.preview?.(result.map(({ product, line }) => ({
-      ...line, title: [product.artist, product.title].filter(Boolean).join(' · '),
-      ean: window.SoyuzShadow.code(product)
+      ...line, title: [product.artist, product.title].filter(Boolean).join(' · ')
     })));
     return;
   }
@@ -1031,7 +1034,9 @@ async function loadProducts() {
     products = baseProducts
       .filter(product => !deleted.has(String(product.id)))
       .map(product => {
-        const card = { ...product, ...(itemOverrides[String(product.id)] || {}), id: product.id };
+        const override = itemOverrides[String(product.id)] || {};
+        const card = { ...product, ...override, id: product.id };
+        if (checkoutDemo && override.specs) card.specs = { ...product.specs, ...override.specs };
         originals.set(card, product);
         return card;
       });
@@ -1045,7 +1050,15 @@ async function loadProducts() {
         products.push(product);
       }
     });
+    if (legacyPages) {
+      // Old stock and local edits cannot reopen an archived Seller card.
+      const archivedCards = new Set(baseProducts.filter(p => p.ozonArchive).map(p => String(p.id)));
+      for (const product of products) {
+        if (product.ozonArchive || archivedCards.has(String(product.id))) product.available = false;
+      }
+    }
     checkSnapshot = window.SoyuzShadow.apply(shadow, baseProducts, products, originals, refreshShadowView);
+    if (checkoutDemo) demoBarcodes = window.SoyuzDemoBarcodes?.(baseProducts, products, originals);
     products.forEach(product => {
       product.categories = catalogCategories(product);
       product.category = product.categories[0] || '';
