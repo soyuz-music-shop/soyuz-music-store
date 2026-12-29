@@ -203,7 +203,8 @@ class Checkout:
             item = dict(
                 extId=line["offer_id"],
                 type="TYPE_PRODUCT",
-                name=line["title"],
+                # Keep storefront punctuation out of the bank's item-name field.
+                name=" ".join(line["title"].replace("·", " ").split()),
                 price=money(line["unit_price_minor"]),
                 quantity=line["quantity"],
                 vat=line["vat"],
@@ -251,13 +252,21 @@ class Checkout:
         self.identity(order, obj)
         check(obj["id"] == status["id"] and obj["status"] == status["status"], "status_changed")
         settings = obj["deliverySettings"]
+        # The test API reports UNSPECIFIED when receipt issuance is explicitly off.
+        no_test_receipt = (
+            order.get("bank_receipt") is False
+            and order["fiscal"] == "FISCAL_TYPE_SINGLE"
+            and obj.get("isTestMode") is True
+            and obj.get("enableFiscalization", False) is False
+            and obj.get("fiscalizationType") == "FISCAL_TYPE_UNSPECIFIED"
+        )
         check(
             settings["isEnabled"] is True
             and settings["provider"] == PROVIDER[order["mode"]]
             and settings["payMode"] == PAYER[order["payer"]]
             and obj["mode"] == "MODE_FULL"
             and obj["paymentAlgorithm"] == "PAY_ALGO_SMS"
-            and obj["fiscalizationType"] == order["fiscal"],
+            and (obj["fiscalizationType"] == order["fiscal"] or no_test_receipt),
             "configuration_mismatch",
         )
         if order["payer"] == "split":
