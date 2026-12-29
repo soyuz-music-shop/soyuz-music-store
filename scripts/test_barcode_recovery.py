@@ -71,7 +71,7 @@ class BarcodeRepair(unittest.TestCase):
                  patch.multiple(sync, ROOT=root, CATALOG=catalog, CLIENT_ID="offline", API_KEY="offline",
                                 stock_map=forbidden, load_projection=forbidden,
                                 notify_waitlist=forbidden, notify_newsletter=forbidden, post=forbidden,
-                                all_product_ids=lambda *args:[31], product_info=lambda ids:{self.offer:self.item},
+                                all_product_ids=lambda *args:[] if args else [31], product_info=lambda ids:{self.offer:self.item},
                                 product_attributes=lambda ids:{self.offer:self.attrs}):
                 sync.main()
                 after = json.loads(catalog.read_text())
@@ -89,13 +89,50 @@ class BarcodeRepair(unittest.TestCase):
     def test_archive_is_read_only_for_missing_metadata(self):
         closed = dict(self.item, id=43, offer_id="old", barcodes=["0005"])
         data = {31: self.item, 43: closed}
-        with patch.object(sync, "all_product_ids", side_effect=[[31], [31, 43]]), \
+        with patch.object(sync, "all_product_ids", side_effect=[[31], [43], [43], []]), \
              patch.object(sync, "product_info", side_effect=lambda ids:{data[i]["offer_id"]: data[i] for i in ids}), \
              patch.object(sync, "product_attributes", side_effect=[{self.offer:self.attrs}, {"old":closed}]) as reads:
             info, attrs, archived = sync.read_barcode_sources()
             reads.assert_called_with([43], "ARCHIVED")
-            self.assertEqual(archived, {"old"})
+            self.assertEqual(archived, {"old":"auto"})
             old = dict(self.old, id="old", stock=0, available=False)
             self.assertEqual(self.repair([old], info, attrs)["restored"], 1)
             self.assertEqual((old["ean"], old["stock"], old["available"]), ("0005", 0, False))
+
+    def test_auto_and_manual_union_by_exact_barcode(self):
+        data = {n: dict(self.item, id=n, offer_id=str(n), barcodes=["00"+str(n)]) for n in (31, 32, 33, 34)}
+        def source(ids, *args):
+            return {str(i):data[i] for i in ids}
+        with patch.object(sync, "all_product_ids", side_effect=[[31], [32], [32,33], [34]]), \
+             patch.object(sync, "product_info", side_effect=source), \
+             patch.object(sync, "product_attributes", side_effect=source):
+            info, attrs, archived = sync.read_barcode_sources()
+            codes = sync.seller_barcodes(info, attrs)
+            labels = sync.archive_by_ean(codes, archived)
+            self.assertEqual(labels, {"0032":"auto","0033":"auto","0034":"manual"})
+            products = [dict(self.old, id="0033", ean="33"), dict(self.old, id="other", ean="0033")]
+            sync.mark_archives(products, labels)
+            self.assertNotIn("ozonArchive", products[0])
+            self.assertEqual(products[1]["ozonArchive"], "auto")
+            self.assertEqual(products[1]["stock"], 10)
+            self.assertFalse(sync.fresh_notification(products[1]))
+
+    def test_archive_ignores_stale_stock_until_active_confirmed(self):
+        rows = [dict(self.old, ean=self.ean)]
+        archive = {self.offer:"auto"}
+        with patch.object(sync, "read_barcode_sources", return_value=(
+                {self.offer:self.item}, {self.offer:self.attrs}, archive)), \
+             patch.object(sync, "product_description", return_value=""), \
+             patch.object(sync, "stock_map", return_value={self.offer:2}) as stocks:
+            sync.before_cutover(rows)
+            self.assertEqual(rows[0]["ozonArchive"], "auto")
+            self.assertEqual(rows[0]["stock"], 10)
+            archive.clear()
+            stocks.return_value = {}
+            sync.before_cutover(rows)
+            self.assertEqual(rows[0]["ozonArchive"], "auto")
+            stocks.return_value = {self.offer:2}
+            sync.before_cutover(rows)
+            self.assertNotIn("ozonArchive", rows[0])
+            self.assertEqual(rows[0]["stock"], 2)
 

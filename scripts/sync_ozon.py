@@ -105,7 +105,7 @@ def send_waitlist_email(recipient, subject, html_body, text_body):
 
 def fresh_notification(product):
     if not product.get("shadowCatalogVersion"):
-        return True
+        return not product.get("ozonArchive")
     try:
         return timestamp(product["shadowExpiresAt"]) > datetime.now(timezone.utc)
     except (KeyError, ValueError):
@@ -869,21 +869,51 @@ def restore_source_fields(products, info, attributes, codes):
 
 
 def read_barcode_sources():
-    """Include archived metadata only during a barcode audit, never in the sales/stock feed."""
+    """Keep archived metadata out of the active Seller feed. Overlapping filters count once."""
     ids = all_product_ids()
     info, attributes = product_info(ids), product_attributes(ids)
-    if not ids or not info or not attributes:
+    if not ids or not info:
         raise ValueError("Empty Seller response")
     seen = set(ids)
-    archive_ids = [i for i in all_product_ids("ARCHIVED") if i not in seen]
+    general = set(all_product_ids("ARCHIVED"))
+    auto = set(all_product_ids("AUTO_ARCHIVED"))
+    manual = set(all_product_ids("MANUAL_ARCHIVED"))
+    flagged = {r["id"] for r in info.values() if r.get("id") and (r.get("is_archived") or r.get("is_autoarchived"))}
+    archive_ids = sorted((general | auto | manual) - seen)
+    print("Archive counts:", {"all":len(general), "auto":len(auto), "manual":len(manual),
+                             "extra_auto":len(auto - general), "extra_manual":len(manual - general)})
     archived = product_info(archive_ids) if archive_ids else {}
-    other = product_attributes(archive_ids, "ARCHIVED") if archive_ids else {}
+    other = {}
+    groups = ((general, "ARCHIVED"), (auto - general, "AUTO_ARCHIVED"), (manual - general - auto, "MANUAL_ARCHIVED"))
+    for members, scope in groups:
+        batch = sorted(members - seen)
+        if batch:
+            other.update(product_attributes(batch, scope))
     reused = info.keys() & archived.keys()
     # Never choose between two products using the same address.
     combined = {**info, **archived}
     for key in reused:
         combined.pop(key)
-    return combined, {**attributes, **other}, set(archived) - reused
+    states = {}
+    for key, row in combined.items():
+        product_id = row.get("id")
+        if key in archived or product_id in flagged or product_id in general or product_id in auto or product_id in manual:
+            states[key] = ("auto" if product_id in auto or row.get("is_autoarchived")
+                           else "manual" if product_id in manual or row.get("is_archived") else "archived")
+    return combined, {**attributes, **other}, states
+
+
+def archive_by_ean(codes, archived):
+    return {codes[k]: state for k, state in archived.items() if k in codes}
+
+
+def mark_archives(products, archive_codes):
+    # This marker suppresses offers on Pages without changing the saved stock or price.
+    # Missing from a response does not imply reactivation.
+    for product in products:
+        state = archive_codes.get(product_ean(product))
+        if state:
+            product["ozonArchive"] = state
 
 
 def restore_only():
@@ -896,19 +926,30 @@ def restore_only():
     info, attributes, archived = read_barcode_sources()
     codes = seller_barcodes(info, attributes)
     stats = restore_source_fields(products, info, attributes, codes)
-    archive_codes = {codes[k] for k in archived if k in codes}
+    archive_codes = archive_by_ean(codes, archived)
+    mark_archives(products, archive_codes)
     matches = [p for p in products if product_ean(p) in archive_codes]
-    print("Archive EAN matches:", len(matches), "shown as available:", sum(bool(p.get("available")) for p in matches))
+    print("Archive EAN matches:", dict(Counter(p["ozonArchive"] for p in matches)),
+          "previously available:", dict(Counter(p["ozonArchive"] for p in matches if p.get("available"))))
+    set_codes = set(codes.values())
+    print("Seller barcode statuses:", dict(Counter(
+        "invalid" if not product_ean(p) else "archive" if product_ean(p) in archive_codes else
+        "active_list" if product_ean(p) in set_codes else "not_unique_or_missing"
+        for p in products)))
     before = json.loads(CATALOG.read_text(encoding="utf-8"))
     for old, new in zip(before, products, strict=True):
         if old == new:
             continue
         code = product_ean(new)
-        if (not code or code != codes.get(old["id"]) or barcode_fields(old)
-                or new != dict(old, ean=code, specs={**(old.get("specs") or {}), "Штрихкод": code})):
+        expected = old.copy()
+        if code and code == codes.get(old["id"]) and not barcode_fields(old):
+            expected.update(ean=code, specs={**(old.get("specs") or {}), "Штрихкод": code})
+        if code in archive_codes:
+            expected["ozonArchive"] = archive_codes[code]
+        if new != expected:
             raise ValueError("Unexpected change outside missing barcode fields")
     print("Seller barcode check:", dict(stats), "unresolved", sum(not product_ean(p) for p in products))
-    if stats["restored"]:
+    if products != before:
         save_products(products, CATALOG, sort=False)
 
 
@@ -926,15 +967,16 @@ def barcode_refresh_requested():
 
 def before_cutover(products):
     """Existing Seller refresh only. Preserve current prices until Shadow is ready."""
-    ids = all_product_ids()
-    info, attributes, stocks = product_info(ids), product_attributes(ids), stock_map()
+    info, attributes, archived = read_barcode_sources()
+    stocks = stock_map()
     codes = seller_barcodes(info, attributes)
     restore_source_fields(products, info, attributes, codes)
+    mark_archives(products, archive_by_ean(codes, archived))
     known = by_barcode(products)
     used = {p["id"] for p in products}
     for offer, item in info.items():
         code = codes.get(offer)
-        if not code:
+        if not code or offer in archived:
             continue
         old = known.get(code)
         if code in known:
@@ -957,6 +999,7 @@ def before_cutover(products):
         updated["specs"] = {**(previous.get("specs") or {}), **(updated["specs"] or {}), "Штрихкод": code}
         if old is not None:
             old.update(updated)
+            old.pop("ozonArchive", None)
         else:
             updated.update(price=0, stock=0, available=False, priceSource="missing")
             products.append(updated)
