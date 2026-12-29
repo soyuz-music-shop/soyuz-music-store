@@ -1051,10 +1051,17 @@ async function loadProducts() {
       }
     });
     if (legacyPages) {
-      // Old stock and local edits cannot reopen an archived Seller card.
-      const archivedCards = new Set(baseProducts.filter(p => p.ozonArchive).map(p => String(p.id)));
+      // Automatic archiving does not remove a product from the FBS assortment.
+      const archivedCards = new Map(baseProducts.filter(p => p.ozonArchive).map(p => [String(p.id), p]));
       for (const product of products) {
-        if (product.ozonArchive || archivedCards.has(String(product.id))) product.available = false;
+        const source = archivedCards.get(String(product.id));
+        if (source?.ozonArchive === 'auto') {
+          product.ozonArchive = 'auto';
+          product.stock = source.stock;
+          product.available = source.available !== false && Number.isSafeInteger(source.stock) && source.stock > 0;
+        } else if (source || product.ozonArchive) {
+          product.available = false;
+        }
       }
     }
     checkSnapshot = window.SoyuzShadow.apply(shadow, baseProducts, products, originals, refreshShadowView);

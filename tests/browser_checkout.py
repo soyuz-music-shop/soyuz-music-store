@@ -204,22 +204,26 @@ class CheckoutUI(unittest.TestCase):
         self.assertEqual(self.api_attempts, [])
         self.assertEqual(len(self.ctx.pages), 1)
 
-    def test_pages_archives_are_not_sellable_even_with_saved_stock(self):
+    def test_pages_auto_archive_uses_fbs_stock_and_manual_stays_blocked(self):
         self.products = [
             dict(PRODUCTS[0], ean='00123', ozonArchive='auto'),
             dict(PRODUCTS[1], ean='00456', ozonArchive='manual'),
             dict(PRODUCTS[2], ean='00789', ozonArchive='archived', available=True, stock=5),
+            dict(PRODUCTS[2], id='empty', ean='00000', ozonArchive='auto'),
             dict(PRODUCTS[1], id='live', ean='123')
         ]
-        self.overrides = {'items': {'LP-001': {'available': True, 'stock': 10, 'ozonArchive': None}}}
+        override = {'available': True, 'stock': 10, 'ozonArchive': None}
+        self.overrides = {'items': {key: override for key in ('LP-001', 'empty', 'CD-002')}}
         self.demo_cart()
-        expect(self.page.locator('#cart-items [data-offer="live"]')).to_have_count(1)
-        expect(self.page.locator('[data-buy]')).to_have_count(1)
+        expect(self.page.locator('#cart-items [data-offer="LP-001"]')).to_have_count(1)
+        expect(self.page.locator('[data-buy]')).to_have_count(2)
+        self.assertEqual(self.page.evaluate('() => products.map(cartLimit)'), [2, 0, 0, 0, 1])
         self.assert_demo_isolated()
         self.page.goto(PAGES + PROJECT)
         expect(self.page.locator('[data-buy="live"]')).to_have_count(1)
-        expect(self.page.locator('[data-buy]')).to_have_count(1)
-        self.page.evaluate("localStorage.setItem('soyuz-cart', JSON.stringify(['LP-001','CD-002']))")
+        expect(self.page.locator('[data-buy="LP-001"]')).to_have_count(1)
+        expect(self.page.locator('[data-buy]')).to_have_count(2)
+        self.page.evaluate("localStorage.setItem('soyuz-cart', JSON.stringify(['empty','CD-002']))")
         self.page.reload()
         self.page.locator('[data-buy="live"]').wait_for()
         self.page.locator('#cart-button').click()

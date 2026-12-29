@@ -726,11 +726,28 @@ def product_description(offer_id):
         return ""
 
 
-def stock_map():
+def free_stock(rows):
+    if (not isinstance(rows, list) or not rows
+            or any(not isinstance(row, dict) or not re.fullmatch(r"[0-9]+", str(row.get(key)))
+                   for row in rows for key in ("present", "reserved"))):
+        return None
+    return sum(max(int(row["present"]) - int(row["reserved"]), 0) for row in rows)
+
+
+def fbs_quantity(rows, field):
+    if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
+        return None
+    fbs = [r for r in rows if text(r.get(field)).casefold() == "fbs"]
+    if len({(text(r.get("sku")), text(r.get("shipment_type"))) for r in fbs}) != len(fbs):
+        return None
+    return free_stock(fbs)
+
+
+def stock_map(visibility="ALL", *, fbs_only=False):
     stocks = {}
     cursor = ""
     while True:
-        payload = {"filter": {"visibility": "ALL"}, "limit": 1000}
+        payload = {"filter": {"visibility": visibility}, "limit": 1000}
         if cursor:
             payload["cursor"] = cursor
         result = post("/v4/product/info/stocks", payload)
@@ -741,12 +758,10 @@ def stock_map():
                 continue
             rows = item.get("stocks")
             # Missing fields and duplicate offers are not a confirmed zero.
-            if (offer_id in stocks or not isinstance(rows, list) or not rows
-                    or any(not isinstance(row, dict) or not re.fullmatch(r"[0-9]+", str(row.get(key)))
-                           for row in rows for key in ("present", "reserved"))):
+            if offer_id in stocks:
                 stocks[offer_id] = None
                 continue
-            stocks[offer_id] = sum(max(int(row["present"]) - int(row["reserved"]), 0) for row in rows)
+            stocks[offer_id] = fbs_quantity(rows, "type") if fbs_only else free_stock(rows)
         next_cursor = text(result.get("cursor"))
         if not items or not next_cursor or next_cursor == cursor:
             break
@@ -869,7 +884,7 @@ def restore_source_fields(products, info, attributes, codes):
 
 
 def read_barcode_sources():
-    """Keep archived metadata out of the active Seller feed. Overlapping filters count once."""
+    """Keep separate Seller archive states. Overlapping filters count once."""
     ids = all_product_ids()
     info, attributes = product_info(ids), product_attributes(ids)
     if not ids or not info:
@@ -898,7 +913,8 @@ def read_barcode_sources():
     for key, row in combined.items():
         product_id = row.get("id")
         if key in archived or product_id in flagged or product_id in general or product_id in auto or product_id in manual:
-            states[key] = ("auto" if product_id in auto or row.get("is_autoarchived")
+            states[key] = ("manual" if product_id in manual
+                           else "auto" if product_id in auto or row.get("is_autoarchived")
                            else "manual" if product_id in manual or row.get("is_archived") else "archived")
     return combined, {**attributes, **other}, states
 
@@ -907,17 +923,57 @@ def archive_by_ean(codes, archived):
     return {codes[k]: state for k, state in archived.items() if k in codes}
 
 
-def mark_archives(products, archive_codes):
-    # This marker suppresses offers on Pages without changing the saved stock or price.
-    # Missing from a response does not imply reactivation.
-    for product in products:
-        state = archive_codes.get(product_ean(product))
-        if state:
-            product["ozonArchive"] = state
+def auto_fbs_by_ean(info, codes, archived):
+    """Resolve the Seller's own FBS records before joining to Pages by barcode."""
+    offers = [k for k in codes if archived.get(k) == "auto"]
+    if not offers:
+        return {}
+    try:
+        stocks = stock_map("AUTO_ARCHIVED", fbs_only=True)
+    except RuntimeError:
+        print("Auto FBS listing unavailable, checking Seller item stock")
+        stocks = {}
+    result = {}
+    counts = Counter()
+    for offer in offers:
+        details = info[offer].get("stocks")
+        fallback = fbs_quantity(details.get("stocks"), "source") if isinstance(details, dict) else None
+        # A confirmed zero or an ambiguous v4 row must never be replaced by a stale positive.
+        qty = stocks.get(offer, fallback)
+        if type(qty) is not int or qty < 0:
+            counts["unconfirmed"] += 1
+            continue
+        counts["stock_api" if offer in stocks else "item_api"] += 1
+        if fallback is not None and qty != fallback:
+            counts["snapshot_difference"] += 1
+        result[codes[offer]] = qty
+    print("Auto FBS sources:", dict(counts))
+    return result
 
 
-def restore_only():
-    """Read Seller catalogue data only. No prices, stock, orders, messages or other services."""
+def mark_archives(products, archive_codes, auto_stocks=None):
+    # Manual archive blocks sales. Automatic archive uses the free FBS quantity.
+    # Missing or ambiguous data never implies a confirmed zero.
+    changes = {}
+    for code, product in by_barcode(products).items():
+        state = archive_codes.get(code)
+        if not product or not state:
+            continue
+        product["ozonArchive"] = state
+        if state != "auto" or code not in (auto_stocks or {}):
+            continue
+        quantity = auto_stocks[code]
+        price = product.get("price")
+        available = quantity > 0 and type(price) in (int, float) and price > 0
+        changes[code] = {"stock": quantity, "available": available}
+        product.update(changes[code])
+    print("Auto FBS on Pages:", len(changes), "positive:", sum(v["stock"] > 0 for v in changes.values()),
+          "available:", sum(v["available"] for v in changes.values()))
+    return changes
+
+
+def restore_only(refresh_auto=False):
+    """Read Seller metadata and optionally auto-archive FBS. No prices, orders or notifications."""
     if not CLIENT_ID or not API_KEY:
         raise RuntimeError("Seller credentials unavailable")
     products = json.loads(CATALOG.read_text(encoding="utf-8"))
@@ -927,10 +983,10 @@ def restore_only():
     codes = seller_barcodes(info, attributes)
     stats = restore_source_fields(products, info, attributes, codes)
     archive_codes = archive_by_ean(codes, archived)
-    mark_archives(products, archive_codes)
+    auto_stocks = auto_fbs_by_ean(info, codes, archived) if refresh_auto else {}
+    stock_changes = mark_archives(products, archive_codes, auto_stocks)
     matches = [p for p in products if product_ean(p) in archive_codes]
-    print("Archive EAN matches:", dict(Counter(p["ozonArchive"] for p in matches)),
-          "previously available:", dict(Counter(p["ozonArchive"] for p in matches if p.get("available"))))
+    print("Archive EAN matches:", dict(Counter(archive_codes[product_ean(p)] for p in matches)))
     set_codes = set(codes.values())
     print("Seller barcode statuses:", dict(Counter(
         "invalid" if not product_ean(p) else "archive" if product_ean(p) in archive_codes else
@@ -946,6 +1002,8 @@ def restore_only():
             expected.update(ean=code, specs={**(old.get("specs") or {}), "Штрихкод": code})
         if code in archive_codes:
             expected["ozonArchive"] = archive_codes[code]
+        if refresh_auto and archive_codes.get(code) == "auto" and code in stock_changes:
+            expected.update(stock_changes[code])
         if new != expected:
             raise ValueError("Unexpected change outside missing barcode fields")
     print("Seller barcode check:", dict(stats), "unresolved", sum(not product_ean(p) for p in products))
@@ -958,11 +1016,13 @@ def barcode_refresh_requested():
     if os.getenv("GITHUB_EVENT_NAME") != "push":
         return False
     marker = ROOT / ".github" / "refresh-catalog"
-    if not marker.exists() or not marker.read_text(encoding="utf-8").startswith("barcodes-only "):
+    if not marker.exists():
         return False
-    expected = marker.read_text(encoding="utf-8").strip().split()[1]
+    mode, _, expected = marker.read_text(encoding="utf-8").strip().partition(" ")
+    if mode not in ("barcodes-only", "barcodes-auto-fbs"):
+        return False
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    return event["before"] == expected
+    return mode if event["before"] == expected else False
 
 
 def before_cutover(products):
@@ -971,11 +1031,12 @@ def before_cutover(products):
     stocks = stock_map()
     codes = seller_barcodes(info, attributes)
     restore_source_fields(products, info, attributes, codes)
-    mark_archives(products, archive_by_ean(codes, archived))
+    mark_archives(products, archive_by_ean(codes, archived), auto_fbs_by_ean(info, codes, archived))
     known = by_barcode(products)
     used = {p["id"] for p in products}
     for offer, item in info.items():
         code = codes.get(offer)
+        # Auto-archived stock is already refreshed by EAN. Never mix in FBO or ALL here.
         if not code or offer in archived:
             continue
         old = known.get(code)
@@ -1007,8 +1068,9 @@ def before_cutover(products):
 
 
 def main():
-    if barcode_refresh_requested():
-        restore_only()
+    refresh = barcode_refresh_requested()
+    if refresh:
+        restore_only(refresh_auto=refresh == "barcodes-auto-fbs")
         return
     products = json.loads(CATALOG.read_text(encoding="utf-8"))
     projected = load_projection(products, CATALOG)

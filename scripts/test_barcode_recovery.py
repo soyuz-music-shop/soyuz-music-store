@@ -117,22 +117,83 @@ class BarcodeRepair(unittest.TestCase):
             self.assertEqual(products[1]["stock"], 10)
             self.assertFalse(sync.fresh_notification(products[1]))
 
-    def test_archive_ignores_stale_stock_until_active_confirmed(self):
+    def test_manual_archive_ignores_stale_stock_until_active_confirmed(self):
         rows = [dict(self.old, ean=self.ean)]
-        archive = {self.offer:"auto"}
+        archive = {self.offer:"manual"}
         with patch.object(sync, "read_barcode_sources", return_value=(
                 {self.offer:self.item}, {self.offer:self.attrs}, archive)), \
              patch.object(sync, "product_description", return_value=""), \
              patch.object(sync, "stock_map", return_value={self.offer:2}) as stocks:
             sync.before_cutover(rows)
-            self.assertEqual(rows[0]["ozonArchive"], "auto")
+            self.assertEqual(rows[0]["ozonArchive"], "manual")
             self.assertEqual(rows[0]["stock"], 10)
             archive.clear()
             stocks.return_value = {}
             sync.before_cutover(rows)
-            self.assertEqual(rows[0]["ozonArchive"], "auto")
+            self.assertEqual(rows[0]["ozonArchive"], "manual")
             stocks.return_value = {self.offer:2}
             sync.before_cutover(rows)
             self.assertNotIn("ozonArchive", rows[0])
             self.assertEqual(rows[0]["stock"], 2)
+
+
+    def test_auto_fbs_does_not_mix_fbo_or_double_count(self):
+        line = {"type":"fbs", "present":6, "reserved":3, "sku":69}
+        item = {"offer_id":self.offer, "stocks":[line, dict(line, type="fbo", present=30)]}
+        with patch.object(sync, "post", return_value={"items":[item]}) as read:
+            self.assertEqual(sync.stock_map("AUTO_ARCHIVED", fbs_only=True), {self.offer:3})
+            read.assert_called_once_with("/v4/product/info/stocks",
+                                         {"filter":{"visibility":"AUTO_ARCHIVED"}, "limit":1000})
+            for rows in ([line, line], [dict(line, type="fbo")], [dict(line, reserved=None)], []):
+                item["stocks"] = rows
+                self.assertIsNone(sync.stock_map("AUTO_ARCHIVED", fbs_only=True)[self.offer])
+            item["stocks"] = [dict(line, reserved=8)]
+            self.assertEqual(sync.stock_map("AUTO_ARCHIVED", fbs_only=True)[self.offer], 0)
+            read.return_value = {"items":[item, item]}
+            self.assertIsNone(sync.stock_map("AUTO_ARCHIVED", fbs_only=True)[self.offer])
+
+    def test_auto_stock_joins_only_by_exact_unique_barcode(self):
+        rows = [dict(self.old, id="different", ean=self.ean),
+                dict(self.old, ean=self.ean[1:]), dict(self.old, id="manual", ean="012")]
+        info = {self.offer:dict(self.item, stocks={"stocks":[{"source":"fbs", "present":4, "reserved":1}]}),
+                "manual": dict(self.item, offer_id="manual", barcodes=["012"])}
+        archived = {self.offer:"auto", "manual":"manual"}
+        with patch.object(sync, "read_barcode_sources", return_value=(info, {}, archived)), \
+             patch.object(sync, "stock_map") as read:
+            for stock, expected in (({self.offer:5},5), ({self.offer:0},0), ({self.offer:None},0), ({},3)):
+                read.side_effect = [{self.offer:98, "manual":56}, stock]
+                sync.before_cutover(rows)
+                self.assertEqual(rows[0], dict(self.old, id="different", ean=self.ean, stock=expected,
+                                              available=expected>0, ozonArchive="auto"))
+                self.assertEqual(rows[1], dict(self.old, ean=self.ean[1:]))
+                self.assertEqual(rows[2], dict(self.old, id="manual", ean="012", ozonArchive="manual"))
+            rows.append(rows[0].copy())
+            read.side_effect = [{}, {self.offer:2}]
+            sync.before_cutover(rows)
+            self.assertEqual([r["stock"] for r in rows], [3,10,10,3])
+
+    def test_scoped_refresh_cannot_change_prices_other_stock_or_send(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            catalog = root / "products.json"
+            original = [dict(self.old, ean=self.ean, available=False, stock=0),
+                        dict(self.old, id="other", ean="0512")]
+            catalog.write_text(json.dumps(original))
+            (root / ".github").mkdir()
+            (root / ".github" / "refresh-catalog").write_text("barcodes-auto-fbs parent")
+            event = root / "event.json"
+            event.write_text(json.dumps({"before":"parent"}))
+            def forbidden(*args, **kwargs):
+                raise AssertionError("Unexpected external operation")
+            with patch.dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_EVENT_PATH=str(event)), \
+                 patch.multiple(sync, ROOT=root, CATALOG=catalog, CLIENT_ID="offline", API_KEY="offline",
+                                load_projection=forbidden, notify_waitlist=forbidden,
+                                notify_newsletter=forbidden, post=forbidden), \
+                 patch.object(sync, "read_barcode_sources", return_value=(
+                    {self.offer:self.item}, {self.offer:self.attrs}, {self.offer:"auto"})), \
+                 patch.object(sync, "stock_map", return_value={self.offer:2, "other":30}) as read:
+                sync.main()
+                read.assert_called_once_with("AUTO_ARCHIVED", fbs_only=True)
+                self.assertEqual(json.loads(catalog.read_text()),
+                                 [dict(original[0], stock=2, available=True, ozonArchive="auto"), original[1]])
 
