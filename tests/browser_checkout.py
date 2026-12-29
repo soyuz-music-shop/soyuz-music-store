@@ -164,6 +164,13 @@ class CheckoutUI(unittest.TestCase):
     def check_width(self, selector):
         self.assertTrue(self.page.locator(selector).evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'))
 
+    def test_real_catalog_count_on_pages(self):
+        for size, expected in [(1,'1 товар'),(3,'3 товара'),(11,'11 товаров'),(21,'21 товар')]:
+            self.products = [dict(PRODUCTS[0],id='LP-001' if i == 0 else str(i)) for i in range(size)]
+            self.visit(origin=PAGES,legacy=True)
+            expect(self.page.locator('#catalog-total')).to_have_text(expected)
+            expect(self.page.locator('[data-count="all"]')).to_have_text(str(size))
+
     def test_mobile_cart_on_pages_is_offline(self):
         self.page.set_viewport_size(dict(width=320, height=660))
         self.visit(origin=PAGES, legacy=True)

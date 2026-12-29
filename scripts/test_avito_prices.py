@@ -147,6 +147,13 @@ class AvitoPriceTests(unittest.TestCase):
             info["offer-1"]["name"] = "Другая запись"
             self.assertEqual(self.sync()[0], old)
 
+    def test_cutover_guard_preserves_file_on_unexpected_price_change(self):
+        before = self.catalog.read_bytes()
+        with patch.object(sync, "before_cutover", return_value=[dict(self.old, price=1)]):
+            with self.assertRaisesRegex(ValueError, "pre-cutover price"):
+                self.sync()
+        self.assertEqual(self.catalog.read_bytes(), before)
+
     def test_seller_requires_confirmed_stock_and_matching_attributes(self):
         info = {"offer-1": {"name": "Artist — New", "barcodes": [self.code]}}
         attrs = {}

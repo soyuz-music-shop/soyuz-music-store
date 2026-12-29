@@ -1013,6 +1013,13 @@ async function loadProducts() {
       });
       return acc;
     }, {});
+    const catalogTotal = el('#catalog-total');
+    if (catalogTotal) {
+      const plural = new Intl.PluralRules('ru-RU').select(products.length);
+      const word = { one: 'товар', few: 'товара' }[plural] || 'товаров';
+      catalogTotal.textContent = new Intl.NumberFormat('ru-RU').format(products.length) + ' ' + word;
+      catalogTotal.hidden = false;
+    }
     all('[data-count]').forEach(node => {
       node.textContent = node.dataset.count === 'all' ? products.length : (counts[node.dataset.count] || 0);
     });

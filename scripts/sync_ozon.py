@@ -855,7 +855,14 @@ def main():
         if not CLIENT_ID or not API_KEY:
             print("No validated Shadow publication or existing Seller credentials. Catalog retained.")
             return
+        # The old catalog does not have a verified cross-market price feed.
+        # Fail before any write or notification if even one existing price changed.
+        previous = [(p["id"], p.get("price"), p.get("oldPrice")) for p in products]
         products = before_cutover(products)
+        current = [(p["id"], p.get("price"), p.get("oldPrice")) for p in products[:len(previous)]]
+        if current != previous or len(products) < len(previous):
+            raise ValueError("Unexpected pre-cutover price or membership change")
+        print(f"Pre-cutover check: {len(previous)} existing price pairs unchanged")
     else:
         products = projected
         write_avito_report(products)
